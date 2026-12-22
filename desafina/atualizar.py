@@ -19,6 +19,7 @@ DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
 NOVIDADES = ["Corrigido o erro que impedia adicionar músicas.",
+             "O alerta de microfone some depois que você calibra e mede o delay.",
              "Cada microfone tem a sua aba em Som, com o volume e o delay dele.",
              "Escolha o microfone na página da música, antes de iniciar.",
              "No Cantar junto, fale no microfone: o avatar que acender é o seu.",

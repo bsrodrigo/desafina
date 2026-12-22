@@ -69,6 +69,7 @@ class App:
         self.sessao = self.tocando = self.ultima = self.processo = self.fazendo = None
         self.acabou = self.viu_janela = False
         self.ajustando = False
+        self.de_fato = None         # o microfone que toca quando o escolhido nao existe, ou ninguem escolheu ainda
         self.trava = asyncio.Lock()
         self.pc = VolumePC(self.anotar)
         self.pc.nome = self.cfg["saida"]
@@ -494,6 +495,10 @@ class App:
 
     def guardar_mic(self, nome, **o):
         """Guarda o ajuste (modo) ou a calibracao (ganho) de um microfone. Sem nome, o principal."""
+        if nome and self.de_fato and audio.nome_igual(nome, self.de_fato) and not self.principal(nome):
+            self.escolher_mic(nome)             # ajustou o que esta em uso: passa a ser o escolhido
+        if o.get("ganho") == 1.0:
+            o["ganho"] = 1.001                  # 1 e o valor de quem ainda nao calibrou
         m = self.mic_de(nome) if nome else None
         if m is None or (m["modo"] is self.cfg["modo"] and self.principal(nome)):
             if "modo" in o:
@@ -504,6 +509,25 @@ class App:
         else:
             self.cfg["mics"][" ".join(nome.split())] = dict(modo=o.get("modo", m["modo"]), ganho=o.get("ganho", m["ganho"]))
         self.salvar_cfg()
+
+    def escolher_mic(self, nome):
+        """Troca o microfone principal. Cada um tem o seu ajuste e a sua calibracao."""
+        self.lembrar_mic()
+        m = self.mic_de(nome)
+        self.cfg["modo"], self.cfg["ganho_mic"], self.cfg["entrada"] = m["modo"], m["ganho"], nome
+
+    async def achar_mic(self):
+        """Ao abrir sem microfone escolhido: se o padrao do Windows ja foi ajustado, e ele."""
+        if self.cfg["entrada"] or self.cfg["modo"] or not self.cfg["mics"]:
+            return
+        try:
+            nome = await no_som(lambda: self.sd.query_devices(audio.aparelhos(self.sd)["entrada_padrao"])["name"])
+        except Exception:
+            return
+        if " ".join(nome.split()) in self.cfg["mics"]:
+            self.escolher_mic(nome)
+            self.salvar_cfg()
+            await self.mandar(self.estado())
 
     def principal(self, nome):
         return audio.nome_igual(nome, self.cfg["entrada"]) or bool(
@@ -611,6 +635,7 @@ class App:
             a, ent, sai = await no_som(ver)
         except audio.ErroDeSom as e:
             return erro(str(e))
+        self.de_fato = None if self.cfg["entrada"] in a["entradas"] else ent
         ajustes = {" ".join(n.split()): self.ajuste_de(n) for n in a["entradas"]}
         return web.json_response(dict(entradas=a["entradas"], saidas=a["saidas"], ajustes=ajustes,
                                       entrada=self.cfg["entrada"] if self.cfg["entrada"] in a["entradas"] else ent,
@@ -622,9 +647,7 @@ class App:
         for k in ("entrada", "saida"):
             if d.get(k):
                 if k == "entrada" and not audio.nome_igual(self.cfg[k], str(d[k])):
-                    self.lembrar_mic()                   # cada microfone tem o seu ajuste e a sua calibracao
-                    m = self.mic_de(str(d[k]))
-                    self.cfg["modo"], self.cfg["ganho_mic"] = m["modo"], m["ganho"]
+                    self.escolher_mic(str(d[k]))
                 self.cfg[k] = str(d[k])
         if d.get("folga") in (0, 1, 2):
             self.cfg["folga"] = d["folga"]
@@ -801,7 +824,7 @@ def criar(sd, dados, codigo=""):
         app.retomar()
         asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
         asyncio.get_running_loop().run_in_executor(None, atualizar.limpar)
-        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao())]
+        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic())]
         yield
         for t in ts:
             t.cancel()
