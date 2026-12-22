@@ -14,6 +14,14 @@ Com o [Python 3.13](https://www.python.org/downloads/) instalado, clone o projet
 
 As músicas, notas e ajustes ficam na pasta `dados/`, que não vai para o GitHub.
 
+O app avisa quando sai versão nova e atualiza com um clique.
+
+### Publicar uma versão
+
+1. Mude `VERSAO` em `desafina/__init__.py` e a lista `NOVIDADES` em `desafina/atualizar.py`.
+2. Rode `instalador/montar.py`.
+3. Crie uma release com a tag `v` + a versão, uma novidade por linha começando com `-`, e anexe o `Desafina-Instalador.exe` com esse nome.
+
 ## Usar
 
 - Digite o nome da música ou cole um link do YouTube.

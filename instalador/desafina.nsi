@@ -2,6 +2,7 @@
 Unicode true
 SetCompressor /SOLID lzma
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 Name "Desafina"
 OutFile "${SAIDA}"
 RequestExecutionLevel user
@@ -29,6 +30,17 @@ VIAddVersionKey "LegalCopyright" "Rodrigo Batista"
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 !define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\Desafina"
 
+Function .onInstSuccess
+  IfSilent 0 fim
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/ABRIR" $1
+  IfErrors fim
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\python\pythonw.exe" -m desafina --atualizado'
+  fim:
+FunctionEnd
+
 Function Abrir
   SetOutPath "$INSTDIR"
   Exec '"$INSTDIR\python\pythonw.exe" -m desafina'
@@ -39,8 +51,22 @@ Section
   IfFileExists "$INSTDIR\python\python.exe" 0 nova
     DetailPrint "Fechando a versão antiga"
     nsExec::Exec '"$INSTDIR\python\python.exe" -m desafina --fechar'
-    Sleep 1500
-    RMDir /r "$INSTDIR\python"
+    ; o Windows so deixa trocar a pasta depois que todos os processos dela fecharem
+    StrCpy $0 0
+    RMDir /r "$INSTDIR\python.velho"
+    tenta:
+      ClearErrors
+      Rename "$INSTDIR\python" "$INSTDIR\python.velho"
+      IfErrors 0 livre
+      Sleep 500
+      IntOp $0 $0 + 1
+      IntCmp $0 40 presa tenta presa
+    presa:
+      MessageBox MB_OK|MB_ICONEXCLAMATION "O Desafina ainda está aberto. Feche ele e abra o instalador de novo." /SD IDOK
+      SetErrorLevel 3
+      Quit
+    livre:
+    RMDir /r "$INSTDIR\python.velho"
     RMDir /r "$INSTDIR\desafina"
   nova:
   File /r "${APP}/*"
@@ -64,6 +90,7 @@ Section "Uninstall"
   Sleep 1500
   SetOutPath "$TEMP"
   RMDir /r "$INSTDIR\python"
+  RMDir /r "$INSTDIR\python.velho"
   RMDir /r "$INSTDIR\desafina"
   Delete "$INSTDIR\desafina.ico"
   Delete "$DESKTOP\Desafina.lnk"

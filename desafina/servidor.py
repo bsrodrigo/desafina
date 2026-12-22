@@ -16,7 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import ESCONDIDO, PYTHON, VERSAO
 from .volume_pc import VolumePC
-from . import audio, importar, motor
+from . import atualizar, audio, importar, motor
 
 UI = Path(__file__).parent / "ui"
 AUDIO = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".aac", ".wma"}
@@ -43,9 +43,13 @@ class App:
         self.musicas, self.modelos = dados / "musicas", dados / "modelo"
         self.musicas.mkdir(parents=True, exist_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=1, mics={})       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=1, mics={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
+        if not lido:                 # primeira vez que abre: nao ha novidade para contar
+            self.cfg["visto"] = VERSAO
+            self.salvar_cfg()
+        self.nova, self.baixando = None, False
         self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
         self.notas = self.ler("pontuacoes.json", {})
         self.vezes = self.ler("vezes.json", None)          # quantas vezes cada musica foi cantada
@@ -97,8 +101,54 @@ class App:
         # as mais cantadas primeiro; antes delas, as que chegaram hoje e ninguem cantou ainda
         novas = time.time() - 86400
         lista.sort(key=lambda m: (not (m["vezes"] == 0 and m["criada"] > novas), -m["vezes"], -m["criada"]))
-        return dict(k="estado", pc=dict(v=self.pc.nivel, mudo=self.pc.mudo), codigo=self.codigo, versao=self.versao, musicas=lista, importando=self.na_fila(), volumes=self.cfg["volumes"],
+        return dict(k="estado", pc=dict(v=self.pc.nivel, mudo=self.pc.mudo), codigo=self.codigo, versao=self.versao, nova=self.aviso_nova(), novidades=self.novidades(), musicas=lista, importando=self.na_fila(), volumes=self.cfg["volumes"],
                     modo=self.cfg["modo"], nomes=sorted({n["nome"] for v in self.notas.values() for n in v}))
+
+    def aviso_nova(self):
+        n = self.nova
+        return n and dict(versao=n["versao"], itens=n["itens"], mb=round(n["tamanho"] / 2 ** 20), sozinho=atualizar.instalado() and bool(n["sha"]))
+
+    def novidades(self):
+        return None if self.cfg["visto"] == VERSAO else dict(versao=VERSAO, itens=atualizar.NOVIDADES)
+
+    async def vigiar_versao(self):
+        """Pergunta ao GitHub ao abrir e a cada 6 horas. Sem internet, nao diz nada."""
+        while True:
+            try:
+                self.nova = await asyncio.to_thread(atualizar.consultar)
+                if self.nova:
+                    await self.mandar(self.estado())
+            except Exception:
+                pass
+            await asyncio.sleep(6 * 3600)
+
+    async def novidades_vistas(self, req):
+        self.cfg["visto"] = VERSAO
+        self.salvar_cfg()
+        return web.json_response({})
+
+    async def atualizar(self, req):
+        if self.sessao:
+            return erro("Termine a música antes de atualizar.")
+        if not self.nova or self.baixando:
+            return web.json_response({})
+        self.baixando, laco, ultimo = True, asyncio.get_running_loop(), [0.0]
+
+        def avisar(p):
+            if p - ultimo[0] >= 0.01 or p == 1:
+                ultimo[0] = p
+                laco.call_soon_threadsafe(lambda: asyncio.ensure_future(self.mandar(dict(k="atualiza", p=round(p, 2)))))
+        try:
+            arq = await asyncio.to_thread(atualizar.baixar, self.nova, avisar)
+            atualizar.instalar(arq)
+        except RuntimeError as e:
+            return erro(str(e))
+        except OSError as e:
+            self.anotar(f"atualizacao falhou: {e}")
+            return erro("Não consegui baixar a atualização. Confira a internet e tente de novo.")
+        finally:
+            self.baixando = False
+        return web.json_response({})
 
     def ranking(self, i):
         return sorted(self.notas.get(i, []), key=lambda n: (-n["pts"], n["quando"]))
@@ -679,9 +729,11 @@ def criar(sd, dados, codigo=""):
         app.versao = f"v{VERSAO} · {quando}"
         app.retomar()
         asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
-        t = asyncio.create_task(app.trabalhar())
+        asyncio.get_running_loop().run_in_executor(None, atualizar.limpar)
+        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao())]
         yield
-        t.cancel()
+        for t in ts:
+            t.cancel()
         if app.processo:
             app.processo.kill()
         await app.fechar_sessao()
@@ -701,7 +753,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/som", r("som"))
     web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
-    for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+    for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "atualizar", "novidades_vistas", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))

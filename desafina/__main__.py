@@ -72,10 +72,20 @@ async def rodar():
     await corredor.setup()
     await web.TCPSite(corredor, "127.0.0.1", PORTA).start()
     print(f"Desafina aberto em {URL}\nDeixe esta janela aberta enquanto usa. Fechou o Desafina, ela fecha junto.")
-    abrir_janela()
+    if "--atualizado" in sys.argv:      # a janela que ja estava aberta volta sozinha; so abre outra se ela nao voltar
+        async def esperar_janela():
+            await asyncio.sleep(10)
+            if not site["app"].viu_janela:
+                abrir_janela()
+        espera = asyncio.create_task(esperar_janela())
+    else:
+        espera = None
+        abrir_janela()
     try:
         await site["app"].ate_sair()
     finally:
+        if espera:
+            espera.cancel()
         await corredor.cleanup()
 
 
