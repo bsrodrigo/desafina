@@ -85,7 +85,10 @@ let aberta=null;const dia=q=>{if(!q)return'';const d=new Date(q*1000),h=new Date
 const abrirMusica=async id=>{const m=await api('musica/'+id);aberta=m;$('mnome').textContent=m.nome;$('minfo').textContent=[m.artista,tempo(m.duracao)].filter(Boolean).join(', ');$('mcapa').innerHTML=capa(m).replace('viewBox="0 0 64 64"','viewBox="0 14 64 36" preserveAspectRatio="xMidYMid slice"');
  $('mprevia').hidden=!m.previa;$('mletra').hidden=m.tem_letra&&!m.rascunho;$('mletra').textContent=m.rascunho?'A letra foi escrita de ouvido. Confira em Editar.':'Sem letra. Dá pra cantar pelas barras, ou colar a letra em Editar.';
  const q=dis()?.quem();$('mquem').hidden=!q;$('mquem').innerHTML=q||'';$('mjunto').hidden=!!q;
- $('mrank').innerHTML=m.ranking.map((n,i)=>linhaR(n,i,false)).join('');$('mrank').hidden=!m.ranking.length;$('mvazio').hidden=!!m.ranking.length;ir('musica-pg');$('iniciar').focus({preventScroll:true})};
+ verMics();$('mrank').innerHTML=m.ranking.map((n,i)=>linhaR(n,i,false)).join('');$('mrank').hidden=!m.ranking.length;$('mvazio').hidden=!!m.ranking.length;ir('musica-pg');$('iniciar').focus({preventScroll:true})};
+// quem canta com um microfone so escolhe ele aqui mesmo; no Cantar junto, cada um ja tem o seu
+const verMics=async()=>{const pinta=()=>{const l=dis()?.emUso()?[]:somE?.entradas||[];$('mmic').hidden=l.length<2;$('mmics').innerHTML=l.map(n=>`<option value="${txt(n)}" ${limpoM(n)==limpoM(somE.entrada)?'selected':''}>${txt(curtoM(limpoM(n)))}</option>`).join('')};pinta();try{somE=await api('som')}catch{return}if(tela()=='musica-pg')pinta()};
+$('mmics').onchange=tenta(async()=>{const n=$('mmics').value;const r=await api('escolher_som',{entrada:n});E.modo=r.modo;somE.entrada=n;som.toque()});
 $('iniciar').onclick=tenta(()=>comecar(aberta.id));$('mjunto').onclick=tenta(()=>dis().juntar(aberta));$('meditar').onclick=()=>abrirEditar(aberta.id);
 // --- voltar: sempre um nivel acima
 const subir=tenta(async()=>{const t=tela();som.toque();if(t=='som')ir(veio);else if(t=='editar')await fecharEditar();else if(dis())dis().sobe(t);else ir('inicio')});
