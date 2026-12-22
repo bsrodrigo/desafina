@@ -43,7 +43,7 @@ class App:
         self.musicas, self.modelos = dados / "musicas", dados / "modelo"
         self.musicas.mkdir(parents=True, exist_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=1, mics={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=1, mics={}, vozes={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
         if not lido:                 # primeira vez que abre: nao ha novidade para contar
@@ -70,6 +70,7 @@ class App:
         self.sessao = self.tocando = self.ultima = self.processo = self.fazendo = None
         self.acabou = self.viu_janela = False
         self.ajustando = False
+        self.quais = []             # os microfones da musica que esta tocando
         self.de_fato = None         # o microfone que toca quando o escolhido nao existe, ou ninguem escolheu ainda
         self.trava = asyncio.Lock()
         self.pc = VolumePC(self.anotar)
@@ -457,6 +458,9 @@ class App:
         nomes = list(dict.fromkeys(str(x) for x in d.get("mics") or []))[:4]
         mics = [self.mic_de(x) for x in nomes] if nomes else [
             dict(entrada=self.cfg["entrada"], modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])]
+        quais = nomes or [self.nome_principal()]
+        for m, x in zip(mics, quais):
+            m["vol"] = self.vol_de(x)
         async with self.trava:
             await self.calar()
             await self.fechar_sessao()
@@ -473,7 +477,7 @@ class App:
                 self.sessao = await no_som(abrir)
             except audio.ErroDeSom as e:
                 return erro(str(e))
-            self.tocando = i
+            self.tocando, self.quais = i, [" ".join(x.split()) for x in quais]
             self.cantando.touch()
             self.vezes[i] = self.vezes.get(i, 0) + 1
             self.gravar("vezes.json", self.vezes)
@@ -493,10 +497,17 @@ class App:
         g = m["modo"] or {}
         return dict(ms=(g.get("tempos") or {}).get(str(self.cfg["folga"]), g.get("ms")), calibrado=m["ganho"] != 1.0)
 
+    def nome_principal(self):
+        return " ".join((self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada") or "").split())
+
+    def vol_de(self, nome):
+        """O volume deste microfone na caixa (0 a 1). Quem nunca foi mexido usa o geral."""
+        return self.cfg["vozes"].get(" ".join(nome.split()), self.cfg["volumes"]["mic"])
+
     def ajustes(self):
         """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
-        pr = " ".join((self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada") or "").split())
-        return dict(principal=pr, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
+        pr = self.nome_principal()
+        return dict(principal=pr, vozes=self.cfg["vozes"], mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
             "": dict(ms=None, calibrado=self.cfg["ganho_mic"] != 1.0), **{n: self.ajuste_de(n) for n in self.cfg["mics"]}})
 
     def guardar_mic(self, nome, **o):
@@ -668,7 +679,14 @@ class App:
             self.pc.mudar(d["pc"])
         for k in ("mic", "musica", "guia"):
             if k in d:
-                self.cfg["volumes"][k] = max(0.0, min(1.0, float(d[k])))
+                v = max(0.0, min(1.0, float(d[k])))
+                nome = " ".join(str(d.get("nome") or self.nome_principal()).split()) if k == "mic" else ""
+                if not nome:
+                    self.cfg["volumes"][k] = v
+                    continue
+                self.cfg["vozes"][nome] = v     # cada microfone tem o seu volume
+                if self.sessao and nome in self.quais:
+                    self.sessao.vols[self.quais.index(nome)] = v
         self.salvar_cfg()
         return web.json_response({})
 

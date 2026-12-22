@@ -21,7 +21,7 @@ from . import ESCONDIDO, PYTHON, audio, microfone
 RAIZ = Path(__file__).parents[1]
 # posicoes do painel: quem escreve as seis primeiras e o programa; as outras, a placa
 MIC, MUSICA, GUIA, MANDA, REAL, PAUSADO, POS, FALHAS, ATRASOS, PIOR = range(10)
-VOZ, SECOU = 16, 32             # um por microfone, a partir daqui
+VOZ, SECOU, VOL = 16, 32, 48    # um por microfone, a partir daqui
 CABECA = 64 * 8
 
 
@@ -161,6 +161,8 @@ class Tocador:
         self.mem = memoria(tamanho=tamanho(self.total, len(self.mics)))
         self.painel, self.tocou, self.sons = vistas(self.mem, self.total, len(self.mics))
         self.painel[:] = 0
+        for k, m in enumerate(self.mics):       # cada microfone tem o seu volume
+            self.painel[VOL + k] = m.get("vol", self.volumes["mic"])
         for i, v in ((MIC, self.volumes["mic"]), (MUSICA, self.volumes["musica"]), (GUIA, self.volumes["guia"]),
                      (MANDA, self.pc[0]), (REAL, self.pc[1])):
             self.painel[i] = v
@@ -189,14 +191,15 @@ class Tocador:
                 for f, x in zip(fs, mics):
                     f.foco.voz = x["voz"]
                 self.filtros = fs
-            v_mic, v_mus, v_guia, manda, real, pausado = painel[:6].tolist()
+            _, v_mus, v_guia, manda, real, pausado = painel[:6].tolist()
+            vols = painel[VOL:VOL + len(mics)].tolist()
             p = int(painel[POS])
             canta = bool(hora[min(int(p * 50 / taxa), len(hora) - 1)])
             crus = [audio.para_float(ent)] if ent is not None else [
                 j.tirar(q) if j else np.zeros(q, np.float32) for j in self.juntas]
             y = np.zeros(q, np.float32)
-            for f, x, m in zip(fs, mics, crus):
-                y += f.processar(m * x["ganho"], 4.0 * v_mic ** 2, real, canta)
+            for f, x, m, v in zip(fs, mics, crus, vols):
+                y += f.processar(m * x["ganho"], 4.0 * v ** 2, real, canta)
             if len(fs) > 1:
                 for f, meu in zip(fs, vizinhos.ouvir([f.forca for f in fs], q / taxa)):
                     f.minha = bool(meu)

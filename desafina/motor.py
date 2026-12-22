@@ -6,7 +6,7 @@ import time
 import numpy as np
 
 from . import afinacao, audio
-from .placa import ATRASOS, FALHAS, PIOR, PLACA, POS, SECOU, memoria, vistas
+from .placa import ATRASOS, FALHAS, PIOR, PLACA, POS, SECOU, VOL, memoria, vistas
 from .placa import VOZ as FORCA
 
 VOZ = {}        # forca da voz de quem cantou por ultimo neste microfone
@@ -54,9 +54,10 @@ class Cantor:
 
 class Sessao:
     def __init__(self, pasta, mics, saida, volumes, avisar, registrar=lambda texto: None, pc=None, folga=1, placa=PLACA):
-        """mics: um dict(entrada, modo, ganho) por pessoa cantando."""
+        """mics: um dict(entrada, modo, ganho, vol) por pessoa cantando. vol muda ao vivo, com self.vols."""
         self.pasta, self.avisar, self.placa, self.pc = pasta, avisar, placa, pc
         self.volumes = volumes            # dict vivo: mic, musica, guia (0 a 1)
+        self.vols = [m.get("vol", volumes["mic"]) for m in mics]
         mel = json.loads((pasta / "melodia.json").read_text(encoding="utf-8"))
         let = json.loads((pasta / "letra.json").read_text(encoding="utf-8"))
         curva = [np.nan if v is None else v for v in mel["curva"]]
@@ -88,6 +89,7 @@ class Sessao:
     def _mandar_volumes(self):
         v = self.volumes
         self.painel[:6] = (v["mic"], v["musica"], v["guia"], *self._volume_pc(self.modo["modo"]), self._pausado)
+        self.painel[VOL:VOL + len(self.vols)] = self.vols
 
     @property
     def pos(self):

@@ -18,7 +18,8 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["A tela de preparo explica a versão rápida e a versão final, e mostra cada etapa.",
+NOVIDADES = ["No Cantar junto, cada microfone tem o seu volume, que dá pra mudar cantando.",
+             "A tela de preparo explica a versão rápida e a versão final, e mostra cada etapa.",
              "Organize a fila: arraste pra cima a música que você quer primeiro.",
              "O aviso de versão nova aparece assim que você abre o Desafina."]
 

@@ -105,6 +105,7 @@ Object.assign(window.Desafina,{disputa:{
  mics(){const ps=noJunto?junto:valendo==null?[]:[valendo,...juntos].map(pessoa).filter(Boolean).map((p,i)=>({nome:p.nome,av:p.av,id:p.id,mic:disp.mics?.[i]}));equipe=!noJunto&&(ps.length<2||(micsPC||[]).length<2)?(ps.length?[{mic:'',ps}]:[]):formar(ps);return equipe.length>1||(equipe.length==1&&noJunto)?equipe.map(g=>g.mic):null},
  comecou(m){pendente=null;const ps=equipe.flatMap(g=>g.ps),varios=equipe.length>1;cantando=ps;$('canav').innerHTML=ps.length?grupo(ps):'';pintar(ps);if(ps.length){$('nome').textContent=lista(ps.map(p=>p.nome));$('autor').textContent=[m.nome,m.artista].filter(Boolean).join(', ')}
   $('solo').hidden=varios;$('multi').hidden=!varios;$('multi').innerHTML=varios?equipe.map(g=>`<div style="--c:${coresAv[g.ps[0].av]}"><b>0</b><small>${txt(lista(g.ps.map(p=>p.nome)))}</small><i></i></div>`).join(''):'';cantores(ps.length?equipe.map(g=>coresAv[g.ps[0].av]):['#ff8a30'])},
+ quemEm:()=>equipe.map(g=>({cor:coresAv[g.ps[0].av],av:av(g.ps[0].av),nome:lista(g.ps.map(p=>p.nome))})),
  aviso:pts=>valendo!=null&&cantando.length&&pts?lugar(cantando[0].id,pts)+'º na disputa':'',
  // devolve a nota que vale: quem para no meio leva so pelo que cantou
  acabou(o,m){if(!cantando.length)return null;const pouco=o.quanto<.05,peso=o.quanto>=.8?1:o.quanto,notas=equipe.map((g,i)=>({...g,pts:o.cada?.[i]?.pts??o.pts,parte:o.cada?.[i]?.parte}));
