@@ -308,10 +308,10 @@ def analisar(pasta, modelos, mix, voz, info, busca, rapido=False):
     colada = None
     if info.get("colada"):      # a letra que a pessoa colou ou corrigiu vale mais que a da internet
         colada = "\n".join(v["texto"] for v in ler(pasta / "letra.json")["versos"] if v["texto"] != "♪") or None
-    nome = info["nome"], info["artista"]
     fazer_letra(pasta, info, colada, busca=busca)
-    if info.get("previa"):      # o nome ja apareceu na tela (e pode ter sido corrigido): nao muda mais
-        info["nome"], info["artista"] = nome
+    if (pasta / "info.json").exists():      # o nome ja apareceu na tela, e pode ter sido corrigido enquanto isto rodava
+        agora = ler(pasta / "info.json")
+        info["nome"], info["artista"] = agora["nome"], agora["artista"]
     # o coral continua no fundo; so a voz principal sai para a pessoa cantar
     gravar_som(pasta / "voz.flac", principal)
     gravar_som(pasta / "instrumental.flac", mix - principal)

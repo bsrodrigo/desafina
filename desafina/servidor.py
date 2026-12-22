@@ -374,28 +374,36 @@ class App:
         return web.json_response({})
 
     async def editar(self, req):
-        """Corrige nome e artista e busca a letra de novo, ou encaixa a letra que a pessoa colou."""
+        """Troca nome e artista na hora. So mexe na letra se a pessoa colou uma, ou pediu para procurar de novo."""
         d = await req.json()
         i = d.get("id")
         p = self.pasta(i)
-        if self.tocando == i or self.fazendo == i:
-            return erro("Essa música está sendo melhorada agora. Pause ela na lista Preparando, ou espere um pouco.")
-        info = json.loads((p / "info.json").read_text(encoding="utf-8"))
-        if not (p / "analise.npz").exists():
-            return erro("Essa música é de uma versão antiga. Apague e importe de novo.")
-        nome, artista = str(d.get("nome") or "").strip()[:120], str(d.get("artista") or "").strip()[:120]
         colada = str(d.get("letra") or "").strip()[:20000] or None
-        busca = dict(info, nome=nome or info["nome"], artista=artista)
-        mudou = (nome, artista) != (info["nome"], info["artista"])
+        info = json.loads((p / "info.json").read_text(encoding="utf-8"))
+        nome, artista = str(d.get("nome") or "").strip()[:120] or info["nome"], str(d.get("artista") or "").strip()[:120]
+        info["nome"], info["artista"] = nome, artista
+        if d.get("conferida"):
+            info["rascunho"], info["colada"] = False, True
+        importar.gravar(p / "info.json", info)
         quanto = 1.0
-        if colada or mudou or not info["tem_letra"]:
+        if colada or d.get("buscar"):
+            motivo = None
+            if self.tocando == i or self.fazendo == i:
+                motivo = "O nome foi salvo, mas a letra está em uso agora. Pause a música na lista Preparando, ou espere um pouco."
+            elif not (p / "analise.npz").exists():
+                motivo = "O nome foi salvo, mas essa música é de uma versão antiga. Pra trocar a letra, apague e importe de novo."
+            if motivo:
+                await self.mandar(self.estado())
+                return erro(motivo)
+            busca = dict(info)
             quanto = await asyncio.to_thread(importar.fazer_letra, p, busca, colada, info["tem_letra"] and not info.get("rascunho"))
-        if colada and quanto >= 0.3:
-            busca["colada"] = True
-        busca["nome"], busca["artista"] = nome or info["nome"], artista      # vale o que a pessoa escreveu
-        importar.gravar(p / "info.json", busca)
+            if colada and quanto >= 0.3:
+                busca["colada"] = True
+            busca["nome"], busca["artista"] = nome, artista      # vale o que a pessoa escreveu
+            importar.gravar(p / "info.json", busca)
+            info = busca
         await self.mandar(self.estado())
-        return web.json_response(dict(tem_letra=busca["tem_letra"] and not (colada and quanto < 0.3), encaixe=quanto))
+        return web.json_response(dict(tem_letra=info["tem_letra"] and not (colada and quanto < 0.3), encaixe=quanto, rascunho=info.get("rascunho", False)))
 
     async def musica(self, req):
         p = self.pasta(req.match_info["id"])

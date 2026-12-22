@@ -55,7 +55,7 @@ def main():
     versao = re.search(r'VERSAO = "([^"]+)"', (RAIZ / "desafina/__init__.py").read_text(encoding="utf-8"))[1]
     saida = obra / "Desafina-Instalador.exe"
     tam = sum(f.stat().st_size for f in app.rglob("*") if f.is_file()) // 1024
-    subprocess.run(["makensis", "-V2", "-INPUTCHARSET", "UTF8", f"-DVERSAO={versao}", f"-DAPP={app.resolve()}", f"-DSAIDA={saida.resolve()}",
+    subprocess.run(["makensis", "-V2", "-INPUTCHARSET", "UTF8", f"-DVERSAO={versao}", f"-DQUATRO={'.'.join((versao.split('.') + ['0'] * 4)[:4])}", f"-DAPP={app.resolve()}", f"-DSAIDA={saida.resolve()}",
                     f"-DTAMANHO={tam}", f"-DICONE={(AQUI / 'desafina.ico').resolve()}", str(AQUI / "desafina.nsi")], check=True)
     print(saida, saida.stat().st_size // 2 ** 20, "MB, instalado", tam // 1024, "MB")
 

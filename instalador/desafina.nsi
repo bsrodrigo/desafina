@@ -8,7 +8,7 @@ OutFile "${SAIDA}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Desafina"
 BrandingText "Desafina ${VERSAO}"
-VIProductVersion "${VERSAO}.0.0"
+VIProductVersion "${QUATRO}"
 VIAddVersionKey "ProductName" "Desafina"
 VIAddVersionKey "FileDescription" "Instalador do Desafina"
 VIAddVersionKey "FileVersion" "${VERSAO}"
