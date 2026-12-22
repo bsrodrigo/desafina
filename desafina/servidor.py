@@ -301,7 +301,7 @@ class App:
                 return
             await asyncio.sleep(0.1)
 
-    async def nova(self, titulo, envio=None, **pedido):
+    async def musica_nova(self, titulo, envio=None, **pedido):
         i = secrets.token_hex(6)
         p = self.musicas / i
         p.mkdir()
@@ -322,7 +322,7 @@ class App:
         for m in self.musicas.glob("*/info.json"):
             if json.loads(m.read_text(encoding="utf-8")).get("url") == url:
                 return web.json_response(dict(id=m.parent.name, ja=True))
-        return await self.nova(url.removeprefix("https://www."), url=url)
+        return await self.musica_nova(url.removeprefix("https://www."), url=url)
 
     async def buscar(self, req):
         q = " ".join(str((await req.json()).get("q") or "").split())[:120]
@@ -348,7 +348,7 @@ class App:
         with open(tmp, "wb") as f:
             while pedaco := await parte.read_chunk(1 << 18):
                 f.write(pedaco)
-        return await self.nova(Path(nome).stem, envio=tmp, arquivo="original" + ext, nome_arquivo=nome)
+        return await self.musica_nova(Path(nome).stem, envio=tmp, arquivo="original" + ext, nome_arquivo=nome)
 
     async def cancelar(self, req):
         i = (await req.json()).get("id")
