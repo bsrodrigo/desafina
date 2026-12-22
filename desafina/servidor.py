@@ -1,0 +1,685 @@
+"""Servidor local do Desafina: so atende este computador."""
+import asyncio
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from aiohttp import WSMsgType, web
+
+from . import VERSAO
+from .volume_pc import VolumePC
+from . import audio, importar, motor
+
+UI = Path(__file__).parent / "ui"
+AUDIO = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".aac", ".wma"}
+
+
+def video_do_youtube(texto):
+    """Aceita os formatos de link do YouTube e devolve um endereco limpo (ou None)."""
+    texto = (texto or "").strip()
+    u = urlsplit(texto if "://" in texto else "https://" + texto)
+    casa = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.").removeprefix("music.")
+    v = None
+    if casa == "youtu.be":
+        v = u.path.strip("/").split("/")[0]
+    elif casa == "youtube.com":
+        v = parse_qs(u.query).get("v", [None])[0]
+        if not v and (m := re.match(r"/(?:shorts|embed|live)/([^/]+)", u.path)):
+            v = m[1]
+    return f"https://www.youtube.com/watch?v={v}" if v and re.fullmatch(r"[\w-]{11}", v) else None
+
+
+class App:
+    def __init__(self, sd, dados):
+        self.sd, self.dados = sd, dados
+        self.musicas, self.modelos = dados / "musicas", dados / "modelo"
+        self.musicas.mkdir(parents=True, exist_ok=True)
+        self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
+                        ganho_mic=1.0, folga=1, mics={})       # mics: ajuste e calibracao de cada microfone, pelo nome
+        lido = self.ler("config.json", {})
+        self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
+        self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
+        self.notas = self.ler("pontuacoes.json", {})
+        self.ws, self.andamento = set(), {}
+        guardada = self.ler("fila.json", {})
+        self.ordem, self.pausadas = list(guardada.get("ordem") or []), set(guardada.get("pausadas") or [])
+        self.mexeu, self.trocar, self.sem_placa = asyncio.Event(), False, False
+        self.cantando = dados / "cantando"
+        self.cantando.unlink(missing_ok=True)
+        self.sessao = self.tocando = self.ultima = self.processo = self.fazendo = None
+        self.acabou = self.viu_janela = False
+        self.ajustando = False
+        self.trava = asyncio.Lock()
+        self.pc = VolumePC(self.anotar)
+        self.pc.nome = self.cfg["saida"]
+
+    # --- arquivos
+    def ler(self, nome, padrao):
+        try:
+            return json.loads((self.dados / nome).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return padrao
+
+    def gravar(self, nome, obj):
+        importar.gravar(self.dados / nome, obj)
+
+    def pasta(self, i):
+        p = self.musicas / str(i)
+        if not re.fullmatch(r"[0-9a-f]{12}", str(i)) or not p.is_dir():
+            raise web.HTTPNotFound(text="Música não encontrada")
+        return p
+
+    # --- estado para a tela
+    def estado(self):
+        lista = []
+        for p in self.musicas.iterdir():
+            if (p / "info.json").exists():
+                info = json.loads((p / "info.json").read_text(encoding="utf-8"))
+                rk = self.ranking(p.name)
+                lista.append(dict(id=p.name, nome=info["nome"], artista=info["artista"], duracao=info["duracao"],
+                                  tem_letra=info["tem_letra"], rascunho=info.get("rascunho", False), previa=info.get("previa", False), capa=(p / "capa").exists(), criada=info["criada"],
+                                  recorde=rk[0] if rk else None))
+        lista.sort(key=lambda m: -m["criada"])
+        return dict(k="estado", pc=dict(v=self.pc.nivel, mudo=self.pc.mudo), codigo=self.codigo, versao=self.versao, musicas=lista, importando=self.na_fila(), volumes=self.cfg["volumes"],
+                    modo=self.cfg["modo"], nomes=sorted({n["nome"] for v in self.notas.values() for n in v}))
+
+    def ranking(self, i):
+        return sorted(self.notas.get(i, []), key=lambda n: (-n["pts"], n["quando"]))
+
+    async def mandar(self, obj):
+        for w in list(self.ws):
+            try:
+                await w.send_json(obj)
+            except (ConnectionError, RuntimeError):
+                self.ws.discard(w)
+
+    # --- importacao em segundo plano, uma musica por vez, na ordem da fila
+    def pronta(self, i):
+        """Ja da para cantar (completa ou na versao rapida)."""
+        return (self.musicas / i / "info.json").exists()
+
+    def na_fila(self):
+        """A fila como aparece na tela."""
+        for i, a in self.andamento.items():
+            a["pausada"], a["fazendo"], a["refaz"] = i in self.pausadas, i == self.fazendo, self.pronta(i)
+        return [self.andamento[i] for i in self.ordem if i in self.andamento]
+
+    def proxima(self):
+        return next((i for i in self.ordem if i in self.andamento and i not in self.pausadas
+                     and not self.andamento[i].get("erro")), None)
+
+    def arrumar(self):
+        """A fila mudou: guarda, e se a primeira agora e outra, a que estava sendo feita espera a vez dela."""
+        self.ordem = [i for i in self.ordem if i in self.andamento]
+        self.pausadas &= set(self.ordem)
+        self.gravar("fila.json", dict(ordem=self.ordem, pausadas=sorted(self.pausadas)))
+        if self.processo and self.fazendo != self.proxima():
+            self.trocar = True
+            try:
+                self.processo.kill()        # o que ja foi feito esta salvo na pasta da musica
+            except ProcessLookupError:
+                pass
+        self.mexeu.set()
+
+    def por_na_fila(self, i, titulo):
+        """Musica nova passa na frente das que ja dao para cantar e so estao sendo melhoradas."""
+        self.andamento[i] = dict(id=i, titulo=titulo, passo=0, p=0)
+        if i not in self.ordem:
+            k = len(self.ordem) if self.pronta(i) else next((k for k, x in enumerate(self.ordem) if self.pronta(x)), len(self.ordem))
+            self.ordem.insert(k, i)
+
+    async def trabalhar(self):
+        while True:
+            self.mexeu.clear()
+            i = self.proxima()
+            if i is None:
+                await self.mexeu.wait()
+                continue
+            a, p, refaz = self.andamento[i], self.musicas / i, self.pronta(i)
+            extra = {"creationflags": subprocess.IDLE_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+            amb = {**os.environ, "PYTHONIOENCODING": "utf-8", "DESAFINA_CANTANDO": str(self.cantando)}
+            if self.sem_placa:
+                amb["DESAFINA_SEM_PLACA"] = "1"
+            registro = open(self.dados / "importacao.log", "ab")
+            try:
+                self.fazendo, self.trocar = i, False
+                await self.mandar(self.estado())
+                self.processo = await asyncio.create_subprocess_exec(
+                    sys.executable, "-m", "desafina.importar", str(p), str(self.modelos), cwd=str(Path(__file__).parents[1]),
+                    stdout=asyncio.subprocess.PIPE, stderr=registro, env=amb, **extra)
+                if self.fazendo != self.proxima():      # mudou enquanto abria
+                    self.arrumar()
+                async for ln in self.processo.stdout:
+                    try:
+                        o = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if (o.get("passo", 9), o.get("p", 1)) < (a["passo"], a["p"]):
+                        continue            # voltou de onde parou: a barra nao anda para tras
+                    a.update(o)
+                    if i in self.andamento:
+                        await self.mandar(dict(k="importando", **a))
+                codigo = await self.processo.wait()
+            except OSError as e:
+                codigo, a["erro"] = 1, f"Não consegui iniciar a importação: {e}"
+            finally:
+                self.processo = self.fazendo = None
+                registro.close()
+            if i not in self.andamento:         # cancelada ou apagada
+                if not self.pronta(i):
+                    shutil.rmtree(p, ignore_errors=True)
+            elif codigo == 0 and self.pronta(i):
+                previa = json.loads((p / "info.json").read_text(encoding="utf-8")).get("previa")
+                self.andamento.pop(i)
+                self.ordem.remove(i)
+                if previa:                      # ja da para cantar: o capricho fica para quando nao houver musica nova
+                    self.por_na_fila(i, a["titulo"])
+                self.arrumar()
+                await self.mandar(self.estado())
+                if not refaz:
+                    await self.mandar(dict(k="pronta", id=i))
+                continue
+            elif self.trocar:                   # so perdeu a vez
+                pass
+            elif not a.get("erro") and not self.sem_placa and os.name == "nt":
+                self.sem_placa = True           # pode ter sido a placa de video: tenta de novo sem ela, de onde parou
+                self.anotar(f"importacao de {i} parou com codigo {codigo}: tentando sem a placa de video")
+            elif refaz:                         # a musica continua como estava
+                self.andamento.pop(i)
+            else:
+                shutil.rmtree(p, ignore_errors=True)
+                a.setdefault("erro", "Algo deu errado ao preparar essa música. O motivo está em dados/importacao.log.")
+            self.arrumar()
+            await self.mandar(self.estado())
+
+    def retomar(self):
+        """Ao abrir: volta a fila de onde parou, e melhora as musicas de versoes antigas, sem baixar de novo."""
+        novas, prontas = [], []
+        for p in self.musicas.iterdir():
+            if (p / "info.json").exists():
+                info = json.loads((p / "info.json").read_text(encoding="utf-8"))
+                if info.get("versao", 1) < importar.VERSAO or info.get("previa"):
+                    prontas.append((info["criada"], p.name, info["nome"]))
+            elif (p / "pedido.json").exists():
+                ped = json.loads((p / "pedido.json").read_text(encoding="utf-8"))
+                feito = json.loads((p / "baixada.json").read_text(encoding="utf-8")) if (p / "baixada.json").exists() else {}
+                novas.append((ped["criada"], p.name, feito.get("titulo") and Path(feito["titulo"]).stem if ped.get("arquivo") else feito.get("titulo") or (ped.get("url") or "").removeprefix("https://www.")))
+            else:
+                shutil.rmtree(p, ignore_errors=True)
+        for grupo in (novas, prontas):
+            for _, i, titulo in sorted(grupo):
+                self.por_na_fila(i, titulo)
+        self.arrumar()
+
+    async def mexer_fila(self, req):
+        """Muda a ordem, pausa ou continua uma musica da fila."""
+        d = await req.json()
+        if d.get("ordem"):
+            nova = [i for i in d["ordem"] if i in self.andamento]
+            self.ordem = nova + [i for i in self.ordem if i not in nova]
+        if d.get("pausar") in self.andamento:
+            self.pausadas.add(d["pausar"])
+        self.pausadas.discard(d.get("seguir"))
+        self.arrumar()
+        await self.mandar(self.estado())
+        return web.json_response({})
+
+    async def tirar_da_fila(self, i):
+        """Para o que estiver sendo feito com esta musica e espera ela ficar livre."""
+        self.andamento.pop(i, None)
+        self.arrumar()
+        for _ in range(50):
+            if self.fazendo != i:
+                return
+            await asyncio.sleep(0.1)
+
+    async def nova(self, titulo, envio=None, **pedido):
+        i = secrets.token_hex(6)
+        p = self.musicas / i
+        p.mkdir()
+        if envio:
+            os.replace(envio, p / pedido["arquivo"])
+        pedido["criada"] = time.time()
+        importar.gravar(p / "pedido.json", pedido)
+        self.por_na_fila(i, titulo)
+        self.arrumar()
+        await self.mandar(self.estado())
+        return web.json_response(dict(id=i))
+
+    async def importar(self, req):
+        d = await req.json()
+        url = video_do_youtube(d.get("url"))
+        if not url:
+            return erro("Esse não parece um link de vídeo do YouTube.")
+        for m in self.musicas.glob("*/info.json"):
+            if json.loads(m.read_text(encoding="utf-8")).get("url") == url:
+                return web.json_response(dict(id=m.parent.name, ja=True))
+        return await self.nova(url.removeprefix("https://www."), url=url)
+
+    async def buscar(self, req):
+        q = " ".join(str((await req.json()).get("q") or "").split())[:120]
+        if not q:
+            return erro("Escreva o nome da música.")
+        try:
+            lista = await asyncio.wait_for(asyncio.to_thread(importar.procurar, q), 30)
+        except Exception as e:
+            self.anotar(f"busca falhou: {str(e)[:300]}")
+            return erro("Não consegui pesquisar no YouTube agora. Confira a internet, ou cole o link do vídeo.")
+        tenho = {json.loads(m.read_text(encoding="utf-8")).get("url"): m.parent.name for m in self.musicas.glob("*/info.json")}
+        for v in lista:
+            v["ja"] = tenho.get(f"https://www.youtube.com/watch?v={v['v']}")
+        return web.json_response(dict(lista=lista))
+
+    async def arquivo(self, req):
+        parte = await (await req.multipart()).next()
+        nome = Path(unquote(parte.filename or "")).name if parte else ""
+        ext = Path(nome).suffix.lower()
+        if ext not in AUDIO:
+            return erro("Use um arquivo de música, como MP3, M4A ou WAV.")
+        tmp = self.dados / f"envio-{secrets.token_hex(4)}{ext}"
+        with open(tmp, "wb") as f:
+            while pedaco := await parte.read_chunk(1 << 18):
+                f.write(pedaco)
+        return await self.nova(Path(nome).stem, envio=tmp, arquivo="original" + ext, nome_arquivo=nome)
+
+    async def cancelar(self, req):
+        i = (await req.json()).get("id")
+        if i in self.andamento:
+            await self.tirar_da_fila(i)
+            if not self.pronta(i):
+                shutil.rmtree(self.musicas / i, ignore_errors=True)
+        await self.mandar(self.estado())
+        return web.json_response({})
+
+    async def apagar(self, req):
+        i = (await req.json()).get("id")
+        p = self.pasta(i)
+        if self.tocando == i:
+            return erro("Essa música está tocando.")
+        if i in self.andamento:
+            await self.tirar_da_fila(i)
+        shutil.rmtree(p)
+        self.notas.pop(i, None)
+        self.gravar("pontuacoes.json", self.notas)
+        await self.mandar(self.estado())
+        return web.json_response({})
+
+    async def editar(self, req):
+        """Corrige nome e artista e busca a letra de novo, ou encaixa a letra que a pessoa colou."""
+        d = await req.json()
+        i = d.get("id")
+        p = self.pasta(i)
+        if self.tocando == i or self.fazendo == i:
+            return erro("Essa música está sendo melhorada agora. Pause ela na lista Preparando, ou espere um pouco.")
+        info = json.loads((p / "info.json").read_text(encoding="utf-8"))
+        if not (p / "analise.npz").exists():
+            return erro("Essa música é de uma versão antiga. Apague e importe de novo.")
+        nome, artista = str(d.get("nome") or "").strip()[:120], str(d.get("artista") or "").strip()[:120]
+        colada = str(d.get("letra") or "").strip()[:20000] or None
+        busca = dict(info, nome=nome or info["nome"], artista=artista)
+        mudou = (nome, artista) != (info["nome"], info["artista"])
+        quanto = 1.0
+        if colada or mudou or not info["tem_letra"]:
+            quanto = await asyncio.to_thread(importar.fazer_letra, p, busca, colada, info["tem_letra"] and not info.get("rascunho"))
+        if colada and quanto >= 0.3:
+            busca["colada"] = True
+        busca["nome"], busca["artista"] = nome or info["nome"], artista      # vale o que a pessoa escreveu
+        importar.gravar(p / "info.json", busca)
+        await self.mandar(self.estado())
+        return web.json_response(dict(tem_letra=busca["tem_letra"] and not (colada and quanto < 0.3), encaixe=quanto))
+
+    async def musica(self, req):
+        p = self.pasta(req.match_info["id"])
+        mel = json.loads((p / "melodia.json").read_text(encoding="utf-8"))
+        info = json.loads((p / "info.json").read_text(encoding="utf-8"))
+        return web.json_response(dict(info, id=p.name, notas=mel["notas"], capa=(p / "capa").exists(),
+                                      letra=json.loads((p / "letra.json").read_text(encoding="utf-8")),
+                                      ranking=self.ranking(p.name)))
+
+    async def capa(self, req):
+        c = self.pasta(req.match_info["id"]) / "capa"
+        if not c.exists():
+            raise web.HTTPNotFound()
+        b = c.read_bytes()
+        tipo = ("image/webp" if b[8:12] == b"WEBP" else "image/png" if b[:4] == b"\x89PNG" else "image/jpeg")
+        return web.Response(body=b, content_type=tipo)
+
+    async def ajuste_letra(self, req):
+        d = await req.json()
+        p = self.pasta(d.get("id")) / "letra.json"
+        let = json.loads(p.read_text(encoding="utf-8"))
+        let["ajuste"] = round(max(-30, min(30, float(d["ajuste"]))), 2)
+        importar.gravar(p, let)
+        return web.json_response(dict(ajuste=let["ajuste"]))
+
+    # --- cantar
+    async def cantar(self, req):
+        d = await req.json()
+        i = d.get("id")
+        p = self.pasta(i)
+        if self.ajustando:
+            return erro("Espere o ajuste do som terminar.")
+        nomes = list(dict.fromkeys(str(x) for x in d.get("mics") or []))[:4]
+        mics = [self.mic_de(x) for x in nomes] if nomes else [
+            dict(entrada=self.cfg["entrada"], modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])]
+        async with self.trava:
+            await self.fechar_sessao()
+            laco = asyncio.get_running_loop()
+
+            def avisar(o):
+                laco.call_soon_threadsafe(self.do_motor, i, o)
+
+            def abrir():
+                return motor.Sessao(p, mics, self.cfg["saida"], self.cfg["volumes"], avisar, self.anotar, self.pc, self.cfg["folga"])
+            self.ultima = None
+            self.cfg["volumes"]["guia"] = 0.0
+            try:
+                self.sessao = await no_som(abrir)
+            except audio.ErroDeSom as e:
+                return erro(str(e))
+            self.tocando = i
+            self.cantando.touch()
+            return web.json_response(dict(modo=self.sessao.modo["modo"], volta=round(self.sessao.volta * 1000, 1),
+                                          medido=self.sessao.medido))
+
+    def mic_de(self, nome):
+        """O que ja se sabe de um microfone: o ajuste de delay e a calibracao."""
+        if audio.nome_igual(nome, self.cfg["entrada"]) or (
+                not self.cfg["entrada"] and self.cfg["modo"] and audio.nome_igual(nome, self.cfg["modo"]["nome_entrada"])):
+            return dict(entrada=nome, modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])
+        m = self.cfg["mics"].get(" ".join(nome.split()), {})
+        return dict(entrada=nome, modo=m.get("modo"), ganho=m.get("ganho", 1.0))
+
+    def lembrar_mic(self):
+        nome = self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada")
+        if nome:
+            self.cfg["mics"][" ".join(nome.split())] = dict(modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])
+
+    def do_motor(self, i, o):
+        if o["k"] in ("fim", "erro_som"):
+            self.sessao = self.tocando = None
+            self.cantando.unlink(missing_ok=True)
+            if o["k"] == "fim":
+                self.ultima = dict(id=i, pts=o["pts"], cada=o.get("cada")) if o["quanto"] >= 0.8 else None
+                self.anotar(f"cantou {i}: nota {o['pts']}, {o['quanto']:.0%} da musica. {o.get('resumo')}")
+        asyncio.ensure_future(self.mandar(o))
+
+    async def fechar_sessao(self):
+        s, self.sessao, self.tocando = self.sessao, None, None
+        self.cantando.unlink(missing_ok=True)
+        if s:
+            await no_som(s.fechar)
+            self.anotar(f"parou no meio: {s.resumo}")
+
+    async def parar(self, req):
+        await self.fechar_sessao()
+        return web.json_response({})
+
+    async def encerrar(self, req):
+        """Para antes do fim e mostra a nota do que foi cantado."""
+        if self.sessao:
+            self.sessao.pausado = False
+            self.sessao.encerrar = True
+        return web.json_response({})
+
+    async def pausa(self, req):
+        if self.sessao:
+            self.sessao.pausado = bool((await req.json()).get("pausado"))
+        return web.json_response({})
+
+    async def salvar(self, req):
+        """Guarda a nota com o nome (ou nomes, na disputa). Nome repetido atualiza a nota, se a nova for maior."""
+        d = await req.json()
+
+        def limpos(lista):
+            return [n for n in (" ".join(str(n or "").split())[:24] for n in lista[:8]) if n]
+        nomes = limpos(d.get("nomes") or [d.get("nome")])
+        grupos = [limpos(g) for g in (d.get("grupos") or [])[:4]]      # um por microfone, cada um com a sua nota
+        if grupos:
+            nomes = [n for g in grupos for n in g]
+        if not nomes:
+            return erro("Escreva o nome pra salvar.")
+        if not self.ultima:
+            return erro("Não tem pontuação pra salvar.")
+        i, pts, cada = self.ultima["id"], self.ultima["pts"], self.ultima["cada"]
+        valem = [(n, pts) for n in nomes]
+        if grupos and cada and len(cada) == len(grupos):
+            # quem mal cantou nao entra no ranking da musica
+            valem = [(n, c["pts"]) for g, c in zip(grupos, cada) for n in g if c["parte"] >= 0.15]
+        junto = len(nomes) > 1
+        if not valem:
+            return web.json_response({})
+        antes = self.ranking(i)
+        lista = self.notas.setdefault(i, [])
+        for nome, pts in valem:
+            velha = next((n for n in lista if n["nome"].casefold() == nome.casefold()), None)
+            if velha is None:
+                velha = dict(nome=nome, pts=-1, quando=0)
+                lista.append(velha)
+            anterior = velha["pts"] if velha["pts"] >= 0 else None
+            if pts > velha["pts"]:
+                velha.update(pts=pts, quando=time.time(), junto=junto)
+        self.gravar("pontuacoes.json", self.notas)
+        self.ultima = None
+        await self.mandar(self.estado())
+        return web.json_response(dict(nome=velha["nome"], pts=pts, anterior=anterior, antes=antes, depois=self.ranking(i)))
+
+    async def disputa(self, req):
+        """A disputa e as pessoas salvas, para continuar mesmo fechando o programa."""
+        if req.method == "GET":
+            return web.json_response(self.ler("disputa.json", {}))
+        d = await req.json()
+        if len(json.dumps(d)) > 500_000:
+            return erro("Disputa grande demais.")
+        self.gravar("disputa.json", dict(disp=d.get("disp"), salvos=d.get("salvos"), junto=d.get("junto")))
+        return web.json_response({})
+
+    # --- som
+    def salvar_cfg(self):
+        self.gravar("config.json", self.cfg)
+
+    async def som(self, req):
+        def ver():
+            if not self.sessao and not self.ajustando:
+                audio.recarregar(self.sd)
+            a = audio.aparelhos(self.sd)
+
+            def nome(d):
+                return self.sd.query_devices(d)["name"] if d is not None and d >= 0 else None
+            return a, nome(a["entrada_padrao"]), nome(a["saida_padrao"])
+        try:
+            a, ent, sai = await no_som(ver)
+        except audio.ErroDeSom as e:
+            return erro(str(e))
+        return web.json_response(dict(entradas=a["entradas"], saidas=a["saidas"],
+                                      entrada=self.cfg["entrada"] if self.cfg["entrada"] in a["entradas"] else ent,
+                                      saida=self.cfg["saida"] if self.cfg["saida"] in a["saidas"] else sai,
+                                      modo=self.cfg["modo"], folga=self.cfg["folga"], ganho_mic=self.cfg["ganho_mic"]))
+
+    async def escolher_som(self, req):
+        d = await req.json()
+        for k in ("entrada", "saida"):
+            if d.get(k):
+                if k == "entrada" and not audio.nome_igual(self.cfg[k], str(d[k])):
+                    self.lembrar_mic()                   # cada microfone tem o seu ajuste e a sua calibracao
+                    m = self.mic_de(str(d[k]))
+                    self.cfg["modo"], self.cfg["ganho_mic"] = m["modo"], m["ganho"]
+                self.cfg[k] = str(d[k])
+        if d.get("folga") in (0, 1, 2):
+            self.cfg["folga"] = d["folga"]
+        self.pc.nome = self.cfg["saida"]
+        self.salvar_cfg()
+        return web.json_response(dict(modo=self.cfg["modo"], ganho_mic=self.cfg["ganho_mic"]))
+
+    async def volume(self, req):
+        d = await req.json()
+        if "pc" in d:
+            self.pc.mudar(d["pc"])
+        for k in ("mic", "musica", "guia"):
+            if k in d:
+                self.cfg["volumes"][k] = max(0.0, min(1.0, float(d[k])))
+        self.salvar_cfg()
+        return web.json_response({})
+
+    def anotar(self, texto):
+        """Diagnostico do som, para descobrir problemas do aparelho."""
+        with open(self.dados / "som.log", "a", encoding="utf-8") as f:
+            f.write(time.strftime("%d/%m %H:%M:%S ") + texto + "\n")
+
+    async def calibrar(self, req):
+        """A pessoa canta a parte mais forte por alguns segundos; sai um volume fixo, que nao muda durante a musica."""
+        if self.ajustando or self.sessao:
+            return erro("O som está em uso. Pare a música antes.")
+        self.ajustando = True
+        laco = asyncio.get_running_loop()
+
+        def mostrar(o):
+            laco.call_soon_threadsafe(lambda: asyncio.ensure_future(self.mandar(dict(k="calibra", **o))))
+        try:
+            r = await no_som(lambda: audio.calibrar(self.sd, self.cfg["entrada"], self.cfg["saida"], mostrar, self.pc.baixar_mic))
+        except audio.ErroDeSom as e:
+            return erro(str(e))
+        finally:
+            self.ajustando = False
+        self.anotar(f"calibracao: {r}")
+        if r["ok"]:
+            self.cfg["ganho_mic"] = r["ganho"]
+            self.lembrar_mic()
+            self.salvar_cfg()
+        return web.json_response(r)
+
+    async def ajustar(self, req):
+        if self.ajustando or self.sessao:
+            return erro("O som está em uso. Pare a música antes.")
+        self.ajustando = True
+        laco = asyncio.get_running_loop()
+
+        def fazer():
+            audio.prioridade_alta()
+            ent, sai = audio.resolver(self.sd, self.cfg["entrada"], self.cfg["saida"])
+            return audio.ajustar_separado(self.sd, ent, sai, lambda p, m: laco.call_soon_threadsafe(
+                lambda: asyncio.ensure_future(self.mandar(dict(k="ajuste", p=p)))), self.anotar, self.pc.fator)
+        try:
+            melhor = await no_som(fazer)
+        except audio.ErroDeSom as e:
+            return erro(str(e))
+        finally:
+            self.ajustando = False
+        self.cfg["modo"] = melhor
+        self.lembrar_mic()
+        self.salvar_cfg()
+        return web.json_response(melhor)
+
+    async def sair(self, req):
+        self.acabou = True
+        return web.json_response({})
+
+    async def ate_sair(self):
+        """Espera a hora de fechar: uma versao nova pediu, ou a janela foi fechada e nao ha musica sendo preparada."""
+        sem, visto = 0, None
+        while not self.acabou:
+            await asyncio.sleep(0.5)
+            pc = (self.pc.nivel, self.pc.mudo)
+            if pc != visto:       # mexeram no volume do Windows
+                visto = pc
+                await self.mandar(dict(k="pc", v=pc[0], mudo=pc[1]))
+            ocupado = self.ws or self.proxima() or not self.viu_janela
+            sem = 0 if ocupado else sem + 1
+            if sem > 40:       # 20 s sem janela
+                return
+
+    # --- pagina
+    async def canal(self, req):
+        w = web.WebSocketResponse(heartbeat=20)
+        await w.prepare(req)
+        self.ws.add(w)
+        self.viu_janela = True
+        await w.send_json(self.estado())
+        async for m in w:
+            if m.type == WSMsgType.ERROR:
+                break
+        self.ws.discard(w)
+        if not self.ws and self.sessao:   # fecharam a janela no meio da musica
+            await asyncio.sleep(3)
+            if not self.ws:
+                await self.fechar_sessao()
+        return w
+
+
+def no_som(f):
+    """Roda f na thread do som."""
+    return asyncio.get_running_loop().run_in_executor(audio.FIO, f)
+
+
+def erro(texto):
+    return web.json_response(dict(erro=texto), status=400)
+
+
+@web.middleware
+async def so_daqui(req, handler):
+    """Outros sites abertos no navegador nao podem mandar no Desafina."""
+    casa = req.host
+    if casa.split(":")[0] not in ("127.0.0.1", "localhost"):
+        raise web.HTTPForbidden()
+    origem = req.headers.get("Origin")
+    if origem and origem != f"http://{casa}" or (req.method == "POST" and not origem):
+        raise web.HTTPForbidden()
+    try:
+        r = await handler(req)
+    except web.HTTPException:
+        raise
+    except Exception as e:   # mostra o motivo na tela e guarda o detalhe
+        with open(req.app["app"].dados / "erros.log", "a", encoding="utf-8") as f:
+            f.write(time.strftime("%d/%m %H:%M:%S ") + req.path + "\n" + traceback.format_exc() + "\n")
+        return erro(f"Deu um erro aqui dentro: {e}")
+    if not r.prepared:
+        r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+def criar(sd, dados, codigo=""):
+    web_app = web.Application(middlewares=[so_daqui], client_max_size=300 * 2 ** 20)
+
+    async def ciclo(_):
+        app = web_app["app"] = App(sd, dados)
+        app.codigo = codigo
+        # numero e a hora em que esta versao foi instalada, lidos na abertura: mostra o que esta rodando de verdade
+        quando = time.strftime("%d/%m %H:%M", time.localtime(int(codigo) / 1e9)) if codigo else ""
+        app.versao = f"v{VERSAO} · {quando}"
+        app.retomar()
+        asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
+        t = asyncio.create_task(app.trabalhar())
+        yield
+        t.cancel()
+        if app.processo:
+            app.processo.kill()
+        await app.fechar_sessao()
+        await no_som(motor.PLACA.desligar)
+    web_app.cleanup_ctx.append(ciclo)
+
+    def r(nome):
+        async def f(req):
+            return await getattr(req.app["app"], nome)(req)
+        return f
+    async def qual(_):
+        return web.Response(text=codigo)
+    web_app.router.add_get("/api/codigo", qual)
+    web_app.router.add_get("/ws", r("canal"))
+    web_app.router.add_get("/api/musica/{id}", r("musica"))
+    web_app.router.add_get("/api/capa/{id}", r("capa"))
+    web_app.router.add_get("/api/som", r("som"))
+    web_app.router.add_get("/api/disputa", r("disputa"))
+    for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+              "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
+        web_app.router.add_post("/api/" + n, r(n))
+    web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))
+    web_app.router.add_static("/ui", UI)
+    return web_app

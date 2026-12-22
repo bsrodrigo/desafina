@@ -1,0 +1,37 @@
+# Desafina
+
+Karaokê com nota, de graça, rodando no próprio PC com Windows. Você procura a música, ele separa a voz, acha a letra, e mostra ao vivo se você está afinado.
+
+## Instalar em outro PC
+
+1. Instale o [Python 3.13](https://www.python.org/downloads/) e o Google Chrome.
+2. Baixe o projeto: `git clone https://github.com/bsrodrigo/desafina.git` (ou **Code > Download ZIP**).
+3. Dois cliques em `Desafina.bat`. Na primeira vez ele instala o que falta, e a primeira música baixa os modelos (uns 400 MB).
+4. No botão **Som**, escolha o microfone, calibre e tire o delay. Isso muda de um PC para outro.
+
+As músicas, notas e ajustes ficam na pasta `dados/`, que não vai para o GitHub.
+
+## Usar
+
+- Digite o nome da música ou cole um link do YouTube.
+- Em poucos minutos sai a **versão rápida**, que já dá para cantar. A **completa** é feita depois e entra no lugar dela.
+- Na lista **Preparando**, arraste para mudar a ordem, ou pause. Fechou no meio? Continua de onde parou.
+- **Cantar junto**: até 4 microfones, uma nota para cada um. **Disputa**: fila, ranking e pódio.
+
+## Por dentro
+
+| Arquivo | O que faz |
+|---|---|
+| `desafina/servidor.py` | Liga a tela ao resto e cuida da fila; só atende este computador |
+| `desafina/motor.py` | Uma cantada: mede a afinação ao vivo e dá a nota |
+| `desafina/placa.py` | Processo do som: toca a música e devolve a voz na caixa |
+| `desafina/microfone.py` | Limpa a voz e evita microfonia |
+| `desafina/audio.py` | Modos rápidos do Windows e medida do delay |
+| `desafina/afinacao.py` | Descobre a nota cantada e calcula os pontos |
+| `desafina/importar.py` | Baixa e prepara a música em segundo plano |
+| `desafina/separar.py` | Separa a voz do instrumental (placa de vídeo ou processador) |
+| `desafina/letra.py` | Busca a letra na internet e compara com o que ouviu |
+| `desafina/alinhar.py` | Põe cada sílaba no tempo em que é cantada |
+| `desafina/ui/` | A tela |
+
+Usa [LRCLIB](https://lrclib.net), modelos do [UVR](https://github.com/TRvlvr/model_repo), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [yt-dlp](https://github.com/yt-dlp/yt-dlp) e [liquid-gl](https://github.com/naughtyduk/liquidGL) (MIT). Para uso em casa.

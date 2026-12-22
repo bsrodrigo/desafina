@@ -1,0 +1,533 @@
+"""Entrada e saida de som: modos rapidos do Windows, e medida do delay."""
+import gc
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+BLOCO_MINIMO = 128
+
+
+class ErroDeSom(Exception):
+    """Problema de som com texto pronto para mostrar na tela."""
+
+
+def _iniciar_com():
+    """O Windows exige isto em cada thread que abre aparelhos de som."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.ole32.CoInitializeEx(None, 2)
+
+
+# Toda conversa com a placa de som passa por esta unica thread.
+FIO = ThreadPoolExecutor(1, "som", _iniciar_com)
+
+
+def recarregar(sd):
+    """Faz o PortAudio enxergar aparelhos ligados depois que o programa abriu."""
+    try:
+        sd._terminate()
+        sd._initialize()
+    except Exception:
+        pass  # segue com a lista antiga
+
+
+def adaptar(mono, canais):
+    return np.repeat(mono[:, None], canais, axis=1)
+
+
+def calcular_delay(gravado, clique, inicios, taxa, max_ms=500):
+    """Delay em ms de cada clique, por correlacao. Ignora os que nao aparecem."""
+    achados = []
+    for ini in inicios:
+        trecho = gravado[ini:ini + int(taxa * max_ms / 1000) + len(clique)]
+        if len(trecho) < len(clique):
+            continue
+        c = np.abs(np.correlate(trecho - trecho.mean(), clique, "valid"))
+        pico = int(c.argmax())
+        if c[pico] > 8 * (np.median(c) + 1e-9) and c[pico] > 1e-3:
+            achados.append(pico * 1000 / taxa)
+    return achados
+
+
+def achar_api(sd, nome):
+    return next((a for a in sd.query_hostapis() if nome in a["name"]), None)
+
+
+def prioridade_alta():
+    """Pede ao Windows para nao interromper o audio."""
+    gc.collect()
+    gc.freeze()
+    sys.setswitchinterval(0.0005)
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x80)
+    except (ImportError, AttributeError, OSError):
+        pass
+
+
+def modos(sd, entrada, saida):
+    """Lista os modos a tentar, do mais rapido para o mais lento."""
+    lista = []
+    asio = achar_api(sd, "ASIO")
+    if asio:
+        for d in asio["devices"]:
+            info = sd.query_devices(d)
+            if info["max_input_channels"] and info["max_output_channels"]:
+                taxa = int(info["default_samplerate"])
+                lista += [dict(modo="ASIO", entrada=d, saida=d, taxa=taxa, bloco=b,
+                               nome_entrada=info["name"], nome_saida=info["name"]) for b in (32, 64, 128, 256)]
+    ne, ns = sd.query_devices(entrada)["name"], sd.query_devices(saida)["name"]
+    padrao = int(sd.query_devices(saida)["default_samplerate"])
+    base = dict(entrada=entrada, saida=saida, nome_entrada=ne, nome_saida=ns)
+    for taxa in dict.fromkeys([48000, padrao, 44100]):
+        lista += [dict(base, modo="WASAPI exclusivo", taxa=taxa, bloco=b) for b in (48, 64, 96, 128, 144, 192, 256, 480)]
+    lista += [dict(base, modo="WASAPI compartilhado", taxa=padrao, bloco=b) for b in (128, 480)]
+    return lista
+
+
+def abrir_modo(sd, m, fabrica):
+    """Abre um modo; devolve (stream, estado) ou levanta o erro do driver."""
+    di, do = sd.query_devices(m["entrada"]), sd.query_devices(m["saida"])
+    co = min(2, do["max_output_channels"])
+    exclusivo = m["modo"] == "WASAPI exclusivo"
+    extra = None
+    if m["modo"].startswith("WASAPI"):
+        # no modo compartilhado o Windows converte, se microfone e saida tiverem taxas diferentes
+        extra = sd.WasapiSettings(exclusive=True) if exclusivo else sd.WasapiSettings(auto_convert=True)
+    erro = None
+    # saida em float: a placa recebe 24 bits quando aceita, e som baixo nao chia
+    tentativas = [(ci, saida) for ci in dict.fromkeys([min(2, di["max_input_channels"]), 1])
+                  for saida in (("float32", "int16") if exclusivo else ("float32",))]
+    for ci, saida in tentativas:
+        cb, estado = fabrica(m["taxa"], co)
+        s = None
+        try:
+            s = sd.Stream(device=(m["entrada"], m["saida"]), samplerate=m["taxa"], blocksize=m["bloco"],
+                          channels=(ci, co), dtype=("int16" if exclusivo else "float32", saida), latency="low",
+                          extra_settings=(extra, extra) if extra else None, callback=cb)
+            s.start()
+            return s, estado
+        except Exception as e:
+            erro = e
+            if s is not None:
+                s.close()
+    raise erro
+
+
+def medir_modo(sd, m, segundos=4, alto=1.0):
+    """Mede o delay real de um modo. Devolve (ms ou None, falhas, volume captado, cliques ouvidos)."""
+    s, est = abrir_modo(sd, m, fabrica_medir(segundos, alto))
+    try:
+        limite = time.time() + segundos + 3
+        while est["pos"] < est["total"] and time.time() < limite:
+            time.sleep(0.05)
+    finally:
+        s.stop()
+        s.close()
+    r = calcular_delay(est["grav"], est["clique"], est["inicios"], m["taxa"])
+    # exige cliques repetidos e coerentes; um eco solto nao conta
+    if len(r) < 3 or np.percentile(r, 75) - np.percentile(r, 25) > 3:
+        return None, est["falhas"], float(np.abs(est["grav"]).max()), len(r)
+    return float(np.median(r)), est["falhas"], float(np.abs(est["grav"]).max()), len(r)
+
+
+def aparelhos(sd):
+    """Microfones e saidas disponiveis, com os padroes do Windows."""
+    api = achar_api(sd, "WASAPI")
+    if not api:
+        raise ErroDeSom("Não achei o sistema de som do Windows.")
+    todos = [(d, sd.query_devices(d)) for d in api["devices"]]
+    return dict(
+        entradas=[i["name"] for _, i in todos if i["max_input_channels"]],
+        saidas=[i["name"] for _, i in todos if i["max_output_channels"]],
+        ids_entrada={i["name"]: d for d, i in todos if i["max_input_channels"]},
+        ids_saida={i["name"]: d for d, i in todos if i["max_output_channels"]},
+        entrada_padrao=api["default_input_device"], saida_padrao=api["default_output_device"])
+
+
+def resolver(sd, nome_entrada, nome_saida):
+    """Numeros do microfone e da saida escolhidos; sem escolha, os padroes."""
+    a = aparelhos(sd)
+    def achar(ids, nome, padrao):         # a tela junta espacos repetidos do nome
+        return next((d for n, d in ids.items() if nome and nome_igual(n, nome)), padrao)
+    ent = achar(a["ids_entrada"], nome_entrada, a["entrada_padrao"])
+    sai = achar(a["ids_saida"], nome_saida, a["saida_padrao"])
+    if ent is None or ent < 0:
+        raise ErroDeSom("Não achei nenhum microfone. Confira se o conector está no PC.")
+    if sai is None or sai < 0:
+        raise ErroDeSom("Não achei nenhuma saída de som.")
+    return ent, sai
+
+
+def escolher(resultados):
+    """O menor delay entre os modos sem falhas; se todos falharem, o que falha menos."""
+    ok = [x for x in resultados if x["ms"] is not None]
+    if not ok:
+        return None
+    # bloco minusculo mede bem parado, mas estala com a musica e a analise rodando junto
+    limpos = [x for x in ok if x["falhas"] <= 1 and x["bloco"] >= BLOCO_MINIMO] or [x for x in ok if x["falhas"] <= 1]
+    return min(limpos, key=lambda x: x["ms"]) if limpos else min(ok, key=lambda x: (x["falhas"], x["ms"]))
+
+
+def para_float(x):
+    x = x.astype(np.float32) / (32768 if x.dtype == np.int16 else 1)
+    return x.mean(axis=1)
+
+
+def escrever(out, mono):
+    mono = np.clip(mono, -1, 1)
+    out[:] = adaptar(mono * 32767 if out.dtype == np.int16 else mono, out.shape[1])
+
+
+def fabrica_medir(segundos=6, alto=1.0):
+    def f(taxa, canais):
+        # assobio curto de 900 a 5000 Hz: caixa de monitor toca bem e destaca do ruido da sala
+        n = int(0.04 * taxa)
+        x = np.arange(n) / taxa
+        clique = (np.sin(2 * np.pi * (900 * x + (5000 - 900) / 0.08 * x ** 2)) * np.hanning(n)).astype(np.float32)
+        total = segundos * taxa
+        inicios = list(range(taxa // 2, total - int(0.6 * taxa), int(0.6 * taxa)))
+        tocar = np.zeros(total, np.float32)
+        for i in inicios:
+            tocar[i:i + n] = clique * 0.6 * alto
+        est = dict(pos=0, grav=np.zeros(total, np.float32), clique=clique, inicios=inicios, total=total, falhas=0)
+
+        def cb(ent, sai, q, t, status):
+            est["falhas"] += bool(status)
+            p = est["pos"]
+            k = max(0, min(q, total - p))
+            bloco = np.zeros(q, np.float32)
+            if k:
+                est["grav"][p:p + k] = para_float(ent)[:k]
+                bloco[:k] = tocar[p:p + k]
+            escrever(sai, bloco)
+            est["pos"] = p + q
+        return cb, est
+    return f
+
+
+def ajustar(sd, entrada, saida, avisar, registrar=lambda texto: None, fator=lambda modo: 1.0):
+    """Mede todos os modos e devolve o melhor. Se nao der, levanta ErroDeSom com o motivo certo."""
+    lista, res, visto, erros, pico = modos(sd, entrada, saida), [], set(), [], 0.0
+    registrar(f"microfone {sd.query_devices(entrada)['name']} | saida {sd.query_devices(saida)['name']}")
+    for i, m in enumerate(lista):
+        avisar(i / len(lista), m)
+        if any(x[0] == m["modo"] and x[1] != m["taxa"] for x in visto):
+            continue
+        rotulo = f"{m['modo']} {m['taxa']} Hz bloco {m['bloco']}"
+        try:
+            ms, falhas, alto, ouvidos = medir_modo(sd, m, alto=max(0.1, fator(m["modo"])))
+        except Exception as e:
+            erros.append(str(e))
+            registrar(f"{rotulo}: recusado, {e}")
+            continue
+        pico = max(pico, alto)
+        registrar(f"{rotulo}: delay {ms}, falhas {falhas}, volume captado {alto:.4f}, cliques {ouvidos}")
+        visto.add((m["modo"], m["taxa"]))
+        res.append(dict(m, ms=ms, falhas=falhas))
+    melhor = escolher(res)
+    if melhor:
+        return melhor
+    if not res:
+        raise ErroDeSom("O Windows não deixou usar esse microfone com essa saída. Feche programas que usam o som "
+                        f"ou escolha outra saída. ({erros[-1] if erros else 'sem detalhes'})")
+    if pico < 0.002:
+        raise ErroDeSom("O microfone está mudo. Veja o botão de mudo dele e, no Windows, a permissão de microfone.")
+    raise ErroDeSom("O microfone funciona, mas não ouvi os toques. Eles saíram na saída escolhida? "
+                    "Aumente o volume e encoste o microfone na caixa.")
+
+
+def mesmo_aparelho(sd, m, entrada, saida):
+    """O modo guardado ainda vale para este microfone e esta saida?"""
+    try:
+        if m["modo"] == "ASIO":
+            return sd.query_devices(m["entrada"])["name"] == m["nome_entrada"]
+        return (m["nome_entrada"] == sd.query_devices(entrada)["name"] and m["nome_saida"] == sd.query_devices(saida)["name"]
+                and (m.get("separado") or (m["entrada"], m["saida"]) == (entrada, saida)))
+    except Exception:
+        return False
+
+
+def abrir(sd, entrada, saida, fabrica, guardado=None, registrar=lambda texto: None):
+    """Abre o modo guardado; sem ele, um modo rapido com folga. Devolve (stream, estado, modo)."""
+    tentar = [guardado] if guardado else []
+    tentar += [m for m in modos(sd, entrada, saida) if m["bloco"] >= 144 and m["modo"] != "ASIO"]
+    tentar += [m for m in modos(sd, entrada, saida) if m["modo"] == "WASAPI compartilhado"]
+    erro, motivos = None, []
+    for m in tentar:
+        try:
+            s, est = abrir_modo(sd, m, fabrica)
+            return s, est, m
+        except Exception as e:
+            erro = e
+            motivos.append(f"{m['modo']} {m['taxa']}/{m['bloco']}: {e}")
+    registrar(" | ".join(motivos))
+    raise ErroDeSom("Não consegui abrir o som. Feche outros programas que usam o microfone e tente de novo. "
+                    f"({erro})")
+
+
+# Folga da saida: mais folga aguenta mais soluco do Windows, com um pouco mais de delay
+FOLGAS = (dict(bloco=256), dict(bloco=480), dict(bloco=480, compartilhado=True))
+
+
+class Junta:
+    """Liga o microfone a caixa sem amarrar um no outro.
+
+    Microfone e caixa sao aparelhos com relogios diferentes. Amarrados, um soluco do microfone vira buraco na musica.
+    Aqui cada um anda no seu ritmo: o microfone enche esta fila e a caixa tira dela, esticando ou encolhendo a voz
+    menos de 0,3% para a fila nunca secar nem crescer. A musica nao passa por aqui.
+    """
+    TAM = 1 << 15
+
+    def __init__(self, taxa_mic, taxa_caixa):
+        self.taxa = taxa_mic
+        self.razao = taxa_mic / taxa_caixa          # ha microfone (camera, por exemplo) que so grava em 16 ou 32 kHz
+        self.fila = np.zeros(self.TAM, np.float32)
+        self.entrou = 0                     # so o microfone escreve
+        self.leu = None                     # so a caixa escreve; posicao quebrada
+        self.margem = self.taxa * 0.0015
+        self.sobras, self.passo = [], 1.0
+        self.secou = 0
+
+    def guardar(self, m):
+        i = self.entrou % self.TAM
+        k = min(len(m), self.TAM - i)
+        self.fila[i:i + k] = m[:k]
+        self.fila[:len(m) - k] = m[k:]
+        self.entrou += len(m)
+
+    def tirar(self, q):
+        """O proximo bloco do microfone, ja no ritmo da caixa."""
+        entrou, anda = self.entrou, q * self.razao
+        if self.leu is None:
+            if entrou < anda + self.margem + 4:
+                return np.zeros(q, np.float32)
+            self.leu = entrou - anda - self.margem
+        passo = self.razao * self.passo
+        fim = self.leu + q * passo
+        sobra = entrou - fim - 3
+        if sobra < 0 or sobra > self.taxa * 0.08:      # secou, ou acumulou por um soluco grande: recomeca suave
+            self.secou += sobra < 0
+            if sobra < 0:
+                self.margem = min(self.margem + self.taxa * 0.001, self.taxa * 0.015)
+            antigo = self._ler(min(self.leu, entrou - q * passo - 3), q, passo)
+            self.leu = entrou - anda - self.margem - 3
+            novo = self._ler(self.leu, q, self.razao)
+            self.leu += anda
+            self.sobras = []
+            r = np.linspace(0, 1, q, dtype=np.float32)
+            return antigo * (1 - r) + novo * r
+        y = self._ler(self.leu, q, passo)
+        self.leu = fim
+        self.sobras.append(sobra)
+        if len(self.sobras) * anda > self.taxa * 0.4:
+            erro = (min(self.sobras) - self.margem) / self.taxa
+            self.passo = 1 + float(np.clip(erro * 0.8, -0.003, 0.003))
+            self.sobras = []
+        return y
+
+    def _ler(self, de, q, passo):
+        """Le entre as amostras, com curva de quatro pontos."""
+        pos = de + np.arange(q) * passo
+        i = np.floor(pos).astype(np.int64)
+        f = (pos - i).astype(np.float32)
+        a, b, c, d = (self.fila[(i + k) % self.TAM] for k in (-1, 0, 1, 2))
+        return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
+
+
+def base_separada(sd, entrada, saida, taxa):
+    return dict(entrada=entrada, saida=saida, nome_entrada=sd.query_devices(entrada)["name"],
+                nome_saida=sd.query_devices(saida)["name"], taxa=taxa, separado=True)
+
+
+def ritmos_mic(sd, entrada, taxa):
+    """Jeitos de abrir o microfone, do mais rapido para o mais lento."""
+    dele = int(sd.query_devices(entrada)["default_samplerate"])
+    rapidos = dict.fromkeys([taxa, dele, 44100, 32000, 16000])
+    return [dict(exclusivo=True, taxa=t) for t in rapidos] + [
+        dict(exclusivo=False, taxa=t) for t in dict.fromkeys([dele, taxa])]
+
+
+def nome_igual(a, b):
+    """A tela junta espacos repetidos do nome do aparelho."""
+    return " ".join((a or "").split()) == " ".join((b or "").split())
+
+
+def _ws(sd, exclusivo):
+    return sd.WasapiSettings(exclusive=True) if exclusivo else sd.WasapiSettings(auto_convert=True)
+
+
+def _ligar(classe, **opcoes):
+    x = classe(latency="low", **opcoes)
+    try:
+        x.start()
+    except Exception:
+        x.close()
+        raise
+    return x
+
+
+def abrir_mic(sd, entrada, ritmos, taxa):
+    """Liga um microfone no primeiro ritmo que ele aceitar. Devolve (stream, fila, ritmo)."""
+    erro = None
+    for ritmo in ritmos:
+        for canais in dict.fromkeys([min(2, sd.query_devices(entrada)["max_input_channels"]), 1]):
+            junta = Junta(ritmo["taxa"], taxa)
+
+            def ouvir(ent, q, t, status, junta=junta):
+                junta.guardar(para_float(ent))
+            try:
+                return _ligar(sd.InputStream, device=entrada, samplerate=ritmo["taxa"], channels=canais, callback=ouvir,
+                              blocksize=max(32, 128 * ritmo["taxa"] // 48000) if ritmo["exclusivo"] else 0,
+                              dtype="int16" if ritmo["exclusivo"] else "float32",
+                              extra_settings=_ws(sd, ritmo["exclusivo"])), junta, ritmo
+            except Exception as e:
+                erro = e
+    raise erro
+
+
+def abrir_separado(sd, base, folga, ritmos, fabrica, usar_junta):
+    """Abre a caixa e o microfone cada um por si. Devolve (streams, modo usado)."""
+    f, do = FOLGAS[folga], sd.query_devices(base["saida"])
+    exclusiva, taxa = not f.get("compartilhado"), base["taxa"]
+    canais = min(2, do["max_output_channels"])
+    cb, _ = fabrica(taxa, canais)
+    mic, junta, ritmo = abrir_mic(sd, base["entrada"], ritmos, taxa)
+    usar_junta(junta)
+    erro = None
+    for tipo in ("float32", "int16") if exclusiva else ("float32",):
+        try:
+            s = _ligar(sd.OutputStream, device=base["saida"], samplerate=taxa, blocksize=f["bloco"], dtype=tipo,
+                       channels=canais, callback=cb, extra_settings=_ws(sd, exclusiva))
+            return [mic, s], dict(base, bloco=f["bloco"], folga=folga, ritmo=ritmo,
+                                  modo="WASAPI exclusivo" if exclusiva else "WASAPI compartilhado")
+        except Exception as e:
+            erro = e
+    mic.close()
+    raise erro
+
+
+def medir_separado(sd, base, folga, ritmos, alto, segundos=4):
+    """Toca cliques e ouve a volta pelo mesmo caminho usado para cantar. Devolve (ms ou None, volume, modo)."""
+    guarda = {}
+
+    def fabrica(taxa, canais):
+        juntos, est = fabrica_medir(segundos, alto)(taxa, canais)
+        guarda["est"] = est
+
+        def cb(sai, q, t, status):
+            j = guarda.get("junta")
+            juntos((j.tirar(q) if j else np.zeros(q, np.float32))[:, None], sai, q, t, status)
+        return cb, est
+    ss, modo = abrir_separado(sd, base, folga, ritmos, fabrica, lambda j: guarda.__setitem__("junta", j))
+    est = guarda["est"]
+    try:
+        limite = time.time() + segundos + 3
+        while est["pos"] < est["total"] and time.time() < limite:
+            time.sleep(0.05)
+    finally:
+        for x in ss:
+            x.abort()
+            x.close()
+    r = calcular_delay(est["grav"], est["clique"], est["inicios"], base["taxa"])
+    volume = float(np.abs(est["grav"]).max())
+    if len(r) < 3 or np.percentile(r, 75) - np.percentile(r, 25) > 4:
+        return None, volume, modo
+    return float(np.median(r)), volume, modo
+
+
+def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
+    """Acha o jeito mais rapido de abrir este microfone e mede o delay de cada folga."""
+    registrar(f"microfone {sd.query_devices(entrada)['name']} | saida {sd.query_devices(saida)['name']}")
+    alto, pico, erros, bons = max(0.1, fator("WASAPI exclusivo")), 0.0, [], []
+    base = base_separada(sd, entrada, saida, 48000)
+    ritmos = ritmos_mic(sd, entrada, 48000)
+    passos = len(ritmos) + 2
+
+    def medir(folga, ritmo, k):
+        nonlocal pico
+        avisar(k / passos, None)
+        rotulo = f"folga {folga}, microfone {'rapido' if ritmo['exclusivo'] else 'normal'} {ritmo['taxa']} Hz"
+        try:
+            ms, volume, modo = medir_separado(sd, base, folga, [ritmo], alto)
+        except Exception as e:
+            erros.append(str(e))
+            registrar(f"{rotulo}: recusado, {e}")
+            return None
+        pico = max(pico, volume)
+        registrar(f"{rotulo}: delay {ms if ms is None else round(ms, 1)}, volume captado {volume:.3f}")
+        return ms
+    for k, ritmo in enumerate(ritmos):
+        if ritmo["exclusivo"] and any(x["exclusivo"] for _, x in bons):
+            continue              # um ritmo rapido ja serviu
+        ms = medir(1, ritmo, k)
+        if ms is not None:
+            bons.append((ms, ritmo))
+    if not bons:
+        if pico and pico < 0.002:
+            raise ErroDeSom("O microfone está mudo. Veja o botão de mudo dele e, no Windows, a permissão de microfone.")
+        if pico:
+            raise ErroDeSom("O microfone funciona, mas não ouvi os toques. Eles saíram na saída escolhida? "
+                            "Aumente o volume e encoste o microfone na caixa.")
+        raise ErroDeSom("O Windows não deixou usar esse microfone com essa saída. Feche programas que usam o som "
+                        f"ou escolha outra saída. ({erros[-1] if erros else 'sem detalhes'})")
+    ms, ritmo = min(bons, key=lambda x: x[0])
+    tempos = {"1": ms}
+    for k, folga in enumerate((0, 2)):
+        x = medir(folga, ritmo, len(ritmos) + k)
+        if x is not None:
+            tempos[str(folga)] = x
+    return dict(base, modo="WASAPI exclusivo", bloco=FOLGAS[1]["bloco"], ritmo=ritmo, ms=ms, tempos=tempos, falhas=0)
+
+
+def calibrar(sd, nome_entrada, nome_saida, mostrar, baixar, segundos=10):
+    """Ouve a pessoa cantando forte e acha o volume certo do microfone. Devolve dict(ok, ganho, motivo)."""
+    recarregar(sd)
+    ent, _ = resolver(sd, nome_entrada, nome_saida)
+    info = sd.query_devices(ent)
+    picos, cortes, agora = [], [], [0.0, 0, 0]
+
+    def ouvir(x, q, t, status):
+        a = np.abs(para_float(x))
+        agora[0] = max(agora[0], float(a.max()))
+        agora[1] += int((a > 0.985).sum())
+        agora[2] += q
+
+    baixou, s, erro = 0.0, None, None
+    for tipo, extra in (("int16", sd.WasapiSettings(exclusive=True)), ("float32", sd.WasapiSettings(auto_convert=True))):
+        try:
+            s = sd.InputStream(device=ent, samplerate=48000, channels=min(2, info["max_input_channels"]), dtype=tipo,
+                               extra_settings=extra, callback=ouvir)
+            s.start()
+            break
+        except Exception as e:
+            s, erro = None, e
+    if s is None:
+        raise ErroDeSom(f"Não consegui abrir o microfone para calibrar. ({erro})")
+    try:
+        for i in range(segundos * 10):
+            time.sleep(0.1)
+            p, c, n = agora
+            agora[:] = [0.0, 0, 0]
+            picos.append(p)
+            cortes.append(c / max(1, n))
+            mostrar(dict(p=(i + 1) / segundos / 10, nivel=p, estoura=cortes[-1] > 0.01))
+            # estourando ja no comeco: baixa a sensibilidade no Windows, uma vez so, e recomeca a medir
+            if not baixou and len(cortes) > 15 and np.mean(np.array(cortes[-15:]) > 0.01) > 0.4:
+                baixou = baixar(info["name"], 12) or 0.01
+                picos, cortes = [], []
+    finally:
+        s.stop()
+        s.close()
+    picos, cortes = np.array(picos), np.array(cortes)
+    forte = picos > 0.02
+    if forte.sum() < 8:
+        return dict(ok=False, motivo="Quase não ouvi você. Chegue o microfone na boca e cante forte.")
+    pico = float(np.percentile(picos[forte], 90))
+    if np.mean(cortes[forte] > 0.01) > 0.1:
+        return dict(ok=False, motivo="O microfone ainda está estourando. Abaixe o botão de volume que fica nele e calibre de novo.")
+    return dict(ok=True, ganho=round(float(np.clip(0.8 / pico, 0.5, 8)), 2), pico=round(pico, 3), baixou=round(baixou, 1))

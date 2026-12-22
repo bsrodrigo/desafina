@@ -1,0 +1,11 @@
+sounddevice>=0.5
+pycaw>=20251023; sys_platform == "win32"
+numpy
+scipy
+soundfile
+aiohttp
+onnxruntime
+imageio-ffmpeg
+yt-dlp[default]
+deno
+swift-f0>=0.3
