@@ -18,13 +18,9 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Corrigido o erro que impedia adicionar músicas.",
-             "O alerta de microfone some depois que você calibra e mede o delay.",
-             "Cada microfone tem a sua aba em Som, com o volume e o delay dele.",
-             "Escolha o microfone na página da música, antes de iniciar.",
-             "No Cantar junto, fale no microfone: o avatar que acender é o seu.",
-             "O Desafina avisa quando falta ajustar um microfone que vai ser usado.",
-             "Trocar o nome de uma música agora é na hora."]
+NOVIDADES = ["A tela de preparo explica a versão rápida e a versão final, e mostra cada etapa.",
+             "Organize a fila: arraste pra cima a música que você quer primeiro.",
+             "O aviso de versão nova aparece assim que você abre o Desafina."]
 
 
 def numeros(v):

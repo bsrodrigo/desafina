@@ -25,7 +25,7 @@ O app avisa quando sai versão nova e atualiza com um clique.
 ## Usar
 
 - Digite o nome da música ou cole um link do YouTube.
-- Em poucos minutos sai a **versão rápida**, que já dá para cantar. A **completa** é feita depois e entra no lugar dela.
+- Em poucos minutos sai a **versão rápida**, que já dá para cantar. A **versão final** é feita depois e entra no lugar dela.
 - Na lista **Preparando**, arraste para mudar a ordem, ou pause. Fechou no meio? Continua de onde parou.
 - **Cantar junto**: até 4 microfones, uma nota para cada um. **Disputa**: fila, ranking e pódio.
 

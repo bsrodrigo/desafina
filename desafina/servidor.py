@@ -50,6 +50,7 @@ class App:
             self.cfg["visto"] = VERSAO
             self.salvar_cfg()
         self.nova, self.baixando = None, False
+        self.abriu, self.perguntou = asyncio.Event(), 0.0
         self.escuta = None
         self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
         self.notas = self.ler("pontuacoes.json", {})
@@ -114,15 +115,20 @@ class App:
         return None if self.cfg["visto"] == VERSAO else dict(versao=VERSAO, itens=atualizar.NOVIDADES)
 
     async def vigiar_versao(self):
-        """Pergunta ao GitHub ao abrir e a cada 6 horas. Sem internet, nao diz nada."""
+        """Pergunta ao GitHub ao abrir, a cada 6 horas e quando a janela abre de novo. Sem internet, nao diz nada."""
         while True:
+            self.perguntou = time.monotonic()
+            self.abriu.clear()
             try:
                 self.nova = await asyncio.to_thread(atualizar.consultar)
                 if self.nova:
                     await self.mandar(self.estado())
             except Exception:
                 pass
-            await asyncio.sleep(6 * 3600)
+            try:
+                await asyncio.wait_for(self.abriu.wait(), 6 * 3600)
+            except asyncio.TimeoutError:
+                pass
 
     async def novidades_vistas(self, req):
         self.cfg["visto"] = VERSAO
@@ -323,7 +329,7 @@ class App:
         for m in self.musicas.glob("*/info.json"):
             if json.loads(m.read_text(encoding="utf-8")).get("url") == url:
                 return web.json_response(dict(id=m.parent.name, ja=True))
-        return await self.musica_nova(url.removeprefix("https://www."), url=url)
+        return await self.musica_nova(" ".join(str(d.get("titulo") or "").split())[:200] or url.removeprefix("https://www."), url=url)
 
     async def buscar(self, req):
         q = " ".join(str((await req.json()).get("q") or "").split())[:120]
@@ -769,6 +775,8 @@ class App:
         await w.prepare(req)
         self.ws.add(w)
         self.viu_janela = True
+        if not self.nova and time.monotonic() - self.perguntou > 60:
+            self.abriu.set()
         await w.send_json(self.estado())
         async for m in w:
             if m.type == WSMsgType.ERROR:
