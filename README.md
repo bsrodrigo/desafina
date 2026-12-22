@@ -2,12 +2,15 @@
 
 Karaokê com nota, de graça, rodando no próprio PC com Windows. Você procura a música, ele separa a voz, acha a letra, e mostra ao vivo se você está afinado.
 
-## Instalar em outro PC
+## Instalar
 
-1. Instale o [Python 3.13](https://www.python.org/downloads/) e o Google Chrome.
-2. Baixe o projeto: `git clone https://github.com/bsrodrigo/desafina.git` (ou **Code > Download ZIP**).
-3. Dois cliques em `Desafina.bat`. Na primeira vez ele instala o que falta, e a primeira música baixa os modelos (uns 400 MB).
-4. No botão **Som**, escolha o microfone, calibre e tire o delay. Isso muda de um PC para outro.
+Baixe o [Desafina-Instalador.exe](https://github.com/bsrodrigo/desafina/releases/latest/download/Desafina-Instalador.exe) e abra. Não precisa de Python. O Windows pode mostrar um aviso azul, porque o instalador não tem assinatura digital: clique em **Mais informações** e **Executar assim mesmo**.
+
+Depois, no botão **Som**, escolha o microfone, calibre e tire o delay. Isso muda de um PC para outro.
+
+### Pelo código
+
+Com o [Python 3.13](https://www.python.org/downloads/) instalado, clone o projeto e abra `Desafina.bat`. Para gerar o instalador, veja `instalador/montar.py`. A página fica em `site/`.
 
 As músicas, notas e ajustes ficam na pasta `dados/`, que não vai para o GitHub.
 

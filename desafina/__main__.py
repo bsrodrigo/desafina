@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+import traceback
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -15,14 +16,15 @@ URL = f"http://127.0.0.1:{PORTA}/"
 
 
 def abrir_janela():
-    """Janela propria do Chrome (sem barra de endereco); sem Chrome, o navegador padrao."""
+    """Janela propria do Chrome ou do Edge (sem barra de endereco); sem eles, o navegador padrao."""
     if os.environ.get("DESAFINA_SEM_JANELA"):
         return
-    for base in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-        c = Path(os.environ.get(base, "")) / "Google/Chrome/Application/chrome.exe"
-        if os.environ.get(base) and c.exists():
-            subprocess.Popen([str(c), f"--app={URL}"])
-            return
+    for qual in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
+        for base in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            c = Path(os.environ.get(base, "")) / qual
+            if os.environ.get(base) and c.exists():
+                subprocess.Popen([str(c), f"--app={URL}"])
+                return
     webbrowser.open(URL)
 
 
@@ -32,11 +34,11 @@ def codigo():
     return str(max(a.stat().st_mtime_ns for a in [*aqui.glob("*.py"), *(aqui / "ui").glob("*")]))
 
 
-def trocar_antigo():
+def trocar_antigo(sempre=False):
     """Se o Desafina aberto e de antes de uma atualizacao, fecha ele. Devolve True se fechou."""
     try:
         with urllib.request.urlopen(URL + "api/codigo", timeout=2) as r:
-            if r.read().decode() == codigo():
+            if r.read().decode() == codigo() and not sempre:
                 return False
         pedido = urllib.request.Request(URL + "api/sair", b"{}", {"Origin": URL.rstrip("/")})
         urllib.request.urlopen(pedido, timeout=5).close()
@@ -78,6 +80,24 @@ async def rodar():
 
 
 def main():
+    if "--fechar" in sys.argv:          # o instalador pede antes de trocar os arquivos
+        trocar_antigo(True)
+        return
+    try:
+        abrir()
+    except (Exception, SystemExit) as e:
+        if sys.stdout is not None or not e.args or e.args[0] in (0, None):
+            raise
+        # aberto pelo atalho nao ha janela preta para mostrar o motivo
+        aviso = Path(os.environ.get("DESAFINA_DADOS") or Path(__file__).parents[1] / "dados") / "erros.log"
+        aviso.parent.mkdir(parents=True, exist_ok=True)
+        with open(aviso, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%d/%m %H:%M:%S ao abrir\n") + traceback.format_exc() + "\n")
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, f"Não consegui abrir o Desafina.\n\n{e}\n\nO detalhe está em {aviso}", "Desafina", 0x10)
+
+
+def abrir():
     with socket.socket() as s:
         ocupada = s.connect_ex(("127.0.0.1", PORTA)) == 0
     if ocupada and not trocar_antigo():

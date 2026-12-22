@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, microfone
+from . import ESCONDIDO, PYTHON, audio, microfone
 
 RAIZ = Path(__file__).parents[1]
 # posicoes do painel: quem escreve as seis primeiras e o programa; as outras, a placa
@@ -332,7 +332,7 @@ class Placa:
 
     def ligar(self):
         if self.proc is None or self.proc.poll() is not None:
-            self.proc = subprocess.Popen([sys.executable, "-m", "desafina.placa"], cwd=RAIZ, text=True, encoding="utf-8",
+            self.proc = subprocess.Popen([PYTHON, "-m", "desafina.placa"], cwd=RAIZ, creationflags=ESCONDIDO, text=True, encoding="utf-8",
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"})
 

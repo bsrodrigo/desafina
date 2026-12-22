@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -55,7 +56,8 @@ def _baixar_youtube(url, pasta):
             avisar(0, min(0.9, d["downloaded_bytes"] / total))
     motores = {}
     for nome in ("deno", "node"):
-        achou = shutil.which(nome, path=os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")]))
+        aqui = Path(sys.executable).parent
+        achou = shutil.which(nome, path=os.pathsep.join([str(aqui), str(aqui / "Scripts"), os.environ.get("PATH", "")]))
         if achou:
             motores[nome] = {"path": achou}
     op = dict(format="bestaudio/best", noplaylist=True, quiet=True, no_warnings=True, noprogress=True,
@@ -170,6 +172,11 @@ def ligar_placa(modelos):
     """Deixa a separacao rodar na placa de video. E um pacote a parte (25 MB), para nao mexer no resto do programa."""
     if os.name != "nt" or os.environ.get("DESAFINA_SEM_PLACA"):
         return
+    try:
+        metadata.version("onnxruntime-directml")
+        return              # o instalador ja traz a versao que usa a placa
+    except metadata.PackageNotFoundError:
+        pass
     lugar = modelos.parent / "placa_video"
     if not (lugar / "onnxruntime").exists() and not (lugar / "tentei").exists():
         avisar(0, 0, "Preparando a placa de vídeo (só na primeira vez)")

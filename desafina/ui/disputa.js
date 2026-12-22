@@ -1,6 +1,6 @@
 "use strict";
 // Disputa: a fila gira sozinha, cada um canta na sua vez e o ranking soma os pontos. Usa as pecas de app.js.
-{const{$,txt,api,ir,tela,tenta,falha,cantar,abrirMusica,capa,tempo,contar,calmo,som,nota:tom,tema,estado,progresso,esperar,cantores}=window.Desafina;
+{const{$,txt,api,ir,tela,tenta,falha,cantar,abrirMusica,capa,filtrar,notaVerso,tempo,contar,calmo,som,nota:tom,tema,estado,progresso,esperar,cantores}=window.Desafina;
 const TINTA='#0a0e18',olhos=(y=46,a=37,b=63,q=5)=>`<circle cx="${a}" cy="${y}" r="${q}" fill="${TINTA}"/><circle cx="${b}" cy="${y}" r="${q}" fill="${TINTA}"/>`,canta=(y=66)=>`<ellipse cx="50" cy="${y}" rx="9" ry="10" fill="${TINTA}"/><ellipse cx="50" cy="${y+5}" rx="5.500" ry="4" fill="#ff6a4d"/>`,ri=(y=62)=>`<path d="M36 ${y}q14 17 28 0z" fill="${TINTA}"/>`;
 const brilho=y=>[36,64].map(x=>`<ellipse cx="${x}" cy="${y}" rx="6" ry="7" fill="${TINTA}"/><circle cx="${x+2}" cy="${y-2.5}" r="2.200" fill="#fff"/>`).join(''),rosto=y=>`<ellipse cx="26" cy="${y}" rx="6" ry="3.500" fill="#ff6f9f" opacity=".55"/><ellipse cx="74" cy="${y}" rx="6" ry="3.500" fill="#ff6f9f" opacity=".55"/>`;
 const bolha='M50 12C74 10 90 28 88 52S70 91 48 89 11 72 13 48 28 14 50 12z';
@@ -58,7 +58,7 @@ const telaGente=()=>{const u=disp.gente.map(p=>p.av),cheio=avatares.every((_,i)=
  $('limpar').lastChild.textContent=certeza?'Apagar todos os salvos?':'Limpar tudo'};
 // --- a vez de cada um
 const musicas=()=>musicaLi('lista2');
-const musicaLi=id=>{const e=estado(),fila=e.importando;$(id).innerHTML=fila.filter(a=>!a.refaz).map(a=>`<div class="mus fazendo"><span><b>${txt(a.titulo)}</b><small>${a.erro?txt(a.erro):a.pausada?'Pausada':a.fazendo?'Preparando, '+Math.round(progresso(a)*100)+'%':'Na fila'}</small></span></div>`).join('')+e.musicas.map(m=>`<button type="button" class="mus" data-m="${m.id}"><span class="cp">${capa(m)}</span><span><b>${txt(m.nome)}</b><small>${txt([m.artista,tempo(m.duracao)].filter(Boolean).join(', '))}</small></span>${ic('segue')}</button>`).join('')||'<p class="vazio">Nenhuma música ainda. Procure uma aqui em cima.</p>'};
+const musicaLi=id=>{const e=estado(),fila=e.importando,q=$(id=='lista2'?'link2':'link3').value,f=/^(https?:|www\.)/i.test(q.trim())?'':q;$(id).innerHTML=fila.filter(a=>!a.refaz).map(a=>`<div class="mus fazendo"><span><b>${txt(a.titulo)}</b><small>${a.erro?txt(a.erro):a.pausada?'Pausada':a.fazendo?'Preparando, '+Math.round(progresso(a)*100)+'%':'Na fila'}</small></span></div>`).join('')+filtrar(f).map(x=>[x.m,x]).map(([m,x])=>`<button type="button" class="mus" data-m="${m.id}"><span class="cp">${capa(m)}</span><span><b>${txt(m.nome)}</b><small>${txt([m.artista,tempo(m.duracao)].filter(Boolean).join(', '))}</small>${notaVerso(x)}</span>${ic('segue')}</button>`).join('')||`<p class="vazio">${f.trim()?'Nenhuma pronta com esse nome. Toque em Procurar pra buscar no YouTube.':'Nenhuma música ainda. Procure uma aqui em cima.'}</p>`};
 // --- cantar junto, sem disputa
 const livreJ=()=>{const u=junto.map(p=>p.av),k=avatares.findIndex((_,i)=>!u.includes(i));return k<0?0:k};
 const telaJunto=()=>{noJunto=true;valendo=null;pintar(junto);const mesmos=new Set(junto.map(p=>p.mic)).size<junto.length;

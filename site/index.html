@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Desafina: karaokê com nota no seu PC</title>
+<meta name="description" content="Escolha uma música, cante e veja sua nota ao vivo. O Desafina tira a voz, acha a letra e pontua a afinação. Grátis, para Windows.">
+<meta property="og:title" content="Desafina: karaokê com nota no seu PC">
+<meta property="og:description" content="Quem desafina menos? Cante, veja sua nota ao vivo e dispute com a galera. Grátis, para Windows.">
+<meta property="og:type" content="website"><meta property="og:image" content="/img/cartao.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#070b14">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="fontes/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<a class="pula" href="#conteudo">Pular pro conteúdo</a>
+<canvas id="luz" aria-hidden="true"></canvas>
+<header>
+ <a class="marca" href="#topo"><img src="img/logo.svg" alt="" width="40" height="40">Desafina</a>
+ <nav><button id="som" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path class="ondas" d="M15.500 9a4.500 4.500 0 0 1 0 6m2.700-8.500a8 8 0 0 1 0 11"/><path class="mudo" d="m16 9.500 5 5m0-5-5 5"/></svg><span>Som ligado</span></button><a class="baixar mini" data-baixar href="https://github.com/bsrodrigo/desafina/releases/latest/download/Desafina-Instalador.exe">Baixar grátis</a></nav>
+</header>
+<main id="conteudo">
+<section id="topo">
+ <h1 aria-label="Quem desafina menos?"><span class="lin" aria-hidden="true">Quem desafina</span><span class="lin" aria-hidden="true">menos?</span></h1>
+ <div class="abre">
+  <p>Karaokê com nota, no seu PC. Escolha a música, solte a voz e veja na hora se acertou.</p>
+  <a class="baixar" data-baixar href="https://github.com/bsrodrigo/desafina/releases/latest/download/Desafina-Instalador.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4.500-4.500M12 15l-4.500-4.500M5 19.500h14"/></svg><span>Baixar pra Windows</span></a>
+ </div>
+ <div id="jogo">
+  <div id="pista" tabindex="0" role="application" aria-label="Jogo de afinação. Use as setas pra cima e pra baixo pra seguir a melodia">
+   <canvas></canvas>
+   <div id="placar" hidden><b>0</b></div>
+   <div id="convite"><button class="tocar" id="jogar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15a1 1 0 0 0 1.500.9l12-7.500a1 1 0 0 0 0-1.800l-12-7.500A1 1 0 0 0 7 4.500z"/></svg><span>Jogar com o mouse</span></button><button class="tocar claro" id="cantar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" class="tr"><rect x="8.500" y="3" width="7" height="11.500" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500V21"/></svg><span>Cantar de verdade</span></button></div>
+  </div>
+  <p id="verso" aria-live="off"></p>
+  <p id="recado" role="status">Siga as barras e tire a sua nota.</p>
+ </div>
+</section>
+
+<section id="separa">
+ <div class="texto"><h2>Você escolhe a música. Ele tira a voz.</h2><p>Procure pelo nome ou cole um link do YouTube. O Desafina separa quem canta do resto, acha a letra e põe cada sílaba no tempo.</p></div>
+ <div class="faixa"><canvas id="ondas" aria-hidden="true"></canvas>
+  <label for="quanto"><span>Música inteira</span><input id="quanto" type="range" min="0" max="100" value="0" aria-label="Quanto da voz foi tirada"><span>Só o instrumental</span></label>
+  <button class="tocar claro" id="ouvir" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15a1 1 0 0 0 1.500.9l12-7.500a1 1 0 0 0 0-1.800l-12-7.500A1 1 0 0 0 7 4.500z"/></svg><span>Ouvir enquanto arrasta</span></button></div>
+</section>
+
+<figure id="tela"><img src="img/cantando.webp" width="1280" height="800" loading="lazy" alt="Tela do Desafina com duas pessoas cantando: a melodia em barras, a letra colorindo e uma nota para cada uma"><figcaption>As barras são a melodia. Acertou, elas acendem na sua cor. Errou, ficam vermelhas.</figcaption></figure>
+
+<section id="coro">
+ <svg id="corda" aria-hidden="true" preserveAspectRatio="none"><path/></svg>
+ <div class="texto"><h2>Traga o coro</h2><p>Até quatro microfones ao mesmo tempo, e cada um ganha nota só pelo que cantou. Na disputa, a fila anda sozinha e termina em pódio.</p></div>
+ <div id="turma" role="group" aria-label="Toque em cada um pra ouvir cantar"></div>
+ <p class="dica">Toque neles. A corda ali em cima também toca.</p>
+</section>
+
+<section id="saber">
+ <h2>Antes de baixar</h2>
+ <dl>
+  <div><dt>É de graça?</dt><dd>É. Não tem conta, propaganda nem limite de músicas.</dd></div>
+  <div><dt>O que precisa?</dt><dd>Windows 10 ou 11 e um microfone. O instalador tem 116 MB, e na primeira música ele baixa mais uns 400 MB, uma vez só.</dd></div>
+  <div><dt>Quanto demora pra preparar uma música?</dt><dd>Com placa de vídeo, uns dois ou três minutos. Sem ela, mais. Depois a música fica salva.</dd></div>
+  <div><dt>Minha voz vai pra internet?</dt><dd>Não. A voz, as músicas e as notas ficam no seu computador.</dd></div>
+  <div><dt>O Windows mostrou um aviso azul. E agora?</dt><dd>Isso aparece porque o instalador ainda não tem assinatura digital, que é paga. Clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>. O <a href="https://github.com/bsrodrigo/desafina">código é aberto</a> pra quem quiser conferir.</dd></div>
+  <div><dt>Funciona em Mac ou celular?</dt><dd>Ainda não. Só Windows.</dd></div>
+ </dl>
+</section>
+
+<section id="fim">
+ <p class="final" aria-hidden="true"><span class="lin">Agora canta.</span></p>
+ <a class="baixar grande" data-baixar href="https://github.com/bsrodrigo/desafina/releases/latest/download/Desafina-Instalador.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4.500-4.500M12 15l-4.500-4.500M5 19.500h14"/></svg><span>Baixar pra Windows</span></a>
+</section>
+</main>
+<footer><span>Feito por Rodrigo Batista</span><a href="https://github.com/bsrodrigo/desafina">Código no GitHub</a><span>Cante só o que você tem direito de usar.</span></footer>
+<div id="aviso" role="status" hidden></div>
+<script src="app.js" defer></script>
+</body>
+</html>

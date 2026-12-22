@@ -6,3 +6,6 @@ __pycache__/
 *.wav
 *.flac
 *.mp3
+instalador/obra/
+*.exe
+.vercel

@@ -6,15 +6,15 @@ import re
 import secrets
 import shutil
 import subprocess
-import sys
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import VERSAO
+from . import ESCONDIDO, PYTHON, VERSAO
 from .volume_pc import VolumePC
 from . import audio, importar, motor
 
@@ -48,6 +48,13 @@ class App:
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
         self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
         self.notas = self.ler("pontuacoes.json", {})
+        self.vezes = self.ler("vezes.json", None)          # quantas vezes cada musica foi cantada
+        if self.vezes is None:
+            try:
+                antes = (dados / "som.log").read_text(encoding="utf-8")
+            except OSError:
+                antes = ""
+            self.vezes = dict(Counter(re.findall(r" cantou ([0-9a-f]{12}):", antes)))
         self.ws, self.andamento = set(), {}
         guardada = self.ler("fila.json", {})
         self.ordem, self.pausadas = list(guardada.get("ordem") or []), set(guardada.get("pausadas") or [])
@@ -85,9 +92,11 @@ class App:
                 info = json.loads((p / "info.json").read_text(encoding="utf-8"))
                 rk = self.ranking(p.name)
                 lista.append(dict(id=p.name, nome=info["nome"], artista=info["artista"], duracao=info["duracao"],
-                                  tem_letra=info["tem_letra"], rascunho=info.get("rascunho", False), previa=info.get("previa", False), capa=(p / "capa").exists(), criada=info["criada"],
+                                  tem_letra=info["tem_letra"], rascunho=info.get("rascunho", False), previa=info.get("previa", False), capa=(p / "capa").exists(), criada=info["criada"], vezes=self.vezes.get(p.name, 0),
                                   recorde=rk[0] if rk else None))
-        lista.sort(key=lambda m: -m["criada"])
+        # as mais cantadas primeiro; antes delas, as que chegaram hoje e ninguem cantou ainda
+        novas = time.time() - 86400
+        lista.sort(key=lambda m: (not (m["vezes"] == 0 and m["criada"] > novas), -m["vezes"], -m["criada"]))
         return dict(k="estado", pc=dict(v=self.pc.nivel, mudo=self.pc.mudo), codigo=self.codigo, versao=self.versao, musicas=lista, importando=self.na_fila(), volumes=self.cfg["volumes"],
                     modo=self.cfg["modo"], nomes=sorted({n["nome"] for v in self.notas.values() for n in v}))
 
@@ -144,7 +153,7 @@ class App:
                 await self.mexeu.wait()
                 continue
             a, p, refaz = self.andamento[i], self.musicas / i, self.pronta(i)
-            extra = {"creationflags": subprocess.IDLE_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+            extra = {"creationflags": subprocess.IDLE_PRIORITY_CLASS | ESCONDIDO} if os.name == "nt" else {}
             amb = {**os.environ, "PYTHONIOENCODING": "utf-8", "DESAFINA_CANTANDO": str(self.cantando)}
             if self.sem_placa:
                 amb["DESAFINA_SEM_PLACA"] = "1"
@@ -153,7 +162,7 @@ class App:
                 self.fazendo, self.trocar = i, False
                 await self.mandar(self.estado())
                 self.processo = await asyncio.create_subprocess_exec(
-                    sys.executable, "-m", "desafina.importar", str(p), str(self.modelos), cwd=str(Path(__file__).parents[1]),
+                    PYTHON, "-m", "desafina.importar", str(p), str(self.modelos), cwd=str(Path(__file__).parents[1]),
                     stdout=asyncio.subprocess.PIPE, stderr=registro, env=amb, **extra)
                 if self.fazendo != self.proxima():      # mudou enquanto abria
                     self.arrumar()
@@ -308,6 +317,8 @@ class App:
             await self.tirar_da_fila(i)
         shutil.rmtree(p)
         self.notas.pop(i, None)
+        self.vezes.pop(i, None)
+        self.gravar("vezes.json", self.vezes)
         self.gravar("pontuacoes.json", self.notas)
         await self.mandar(self.estado())
         return web.json_response({})
@@ -343,6 +354,16 @@ class App:
         return web.json_response(dict(info, id=p.name, notas=mel["notas"], capa=(p / "capa").exists(),
                                       letra=json.loads((p / "letra.json").read_text(encoding="utf-8")),
                                       ranking=self.ranking(p.name)))
+
+    async def letras(self, req):
+        """Os versos de todas as musicas, para procurar por um pedaco da letra."""
+        def ver():
+            saida = {}
+            for arq in self.musicas.glob("*/letra.json"):
+                if (arq.parent / "info.json").exists():
+                    saida[arq.parent.name] = [v["texto"] for v in json.loads(arq.read_text(encoding="utf-8"))["versos"] if v["texto"] != "♪"]
+            return saida
+        return web.json_response(await asyncio.to_thread(ver))
 
     async def capa(self, req):
         c = self.pasta(req.match_info["id"]) / "capa"
@@ -387,6 +408,8 @@ class App:
                 return erro(str(e))
             self.tocando = i
             self.cantando.touch()
+            self.vezes[i] = self.vezes.get(i, 0) + 1
+            self.gravar("vezes.json", self.vezes)
             return web.json_response(dict(modo=self.sessao.modo["modo"], volta=round(self.sessao.volta * 1000, 1),
                                           medido=self.sessao.medido))
 
@@ -676,6 +699,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/musica/{id}", r("musica"))
     web_app.router.add_get("/api/capa/{id}", r("capa"))
     web_app.router.add_get("/api/som", r("som"))
+    web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
     for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
