@@ -3,7 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSAO = "0.14.5"
+VERSAO = "0.15"
 # o app instalado abre sem a janela preta (pythonw). Os processos dele usam o python comum, com a janela escondida:
 # assim o ffmpeg e outros que eles chamam tambem nao piscam na tela
 _comum = Path(sys.executable).with_name("python.exe")
