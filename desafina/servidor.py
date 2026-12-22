@@ -50,6 +50,7 @@ class App:
             self.cfg["visto"] = VERSAO
             self.salvar_cfg()
         self.nova, self.baixando = None, False
+        self.escuta = None
         self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
         self.notas = self.ler("pontuacoes.json", {})
         self.vezes = self.ler("vezes.json", None)          # quantas vezes cada musica foi cantada
@@ -101,7 +102,7 @@ class App:
         # as mais cantadas primeiro; antes delas, as que chegaram hoje e ninguem cantou ainda
         novas = time.time() - 86400
         lista.sort(key=lambda m: (not (m["vezes"] == 0 and m["criada"] > novas), -m["vezes"], -m["criada"]))
-        return dict(k="estado", pc=dict(v=self.pc.nivel, mudo=self.pc.mudo), codigo=self.codigo, versao=self.versao, nova=self.aviso_nova(), novidades=self.novidades(), musicas=lista, importando=self.na_fila(), volumes=self.cfg["volumes"],
+        return dict(k="estado", pc=dict(v=self.pc.nivel, mudo=self.pc.mudo), codigo=self.codigo, versao=self.versao, nova=self.aviso_nova(), novidades=self.novidades(), **self.ajustes(), musicas=lista, importando=self.na_fila(), volumes=self.cfg["volumes"],
                     modo=self.cfg["modo"], nomes=sorted({n["nome"] for v in self.notas.values() for n in v}))
 
     def aviso_nova(self):
@@ -450,6 +451,7 @@ class App:
         mics = [self.mic_de(x) for x in nomes] if nomes else [
             dict(entrada=self.cfg["entrada"], modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])]
         async with self.trava:
+            await self.calar()
             await self.fechar_sessao()
             laco = asyncio.get_running_loop()
 
@@ -473,11 +475,39 @@ class App:
 
     def mic_de(self, nome):
         """O que ja se sabe de um microfone: o ajuste de delay e a calibracao."""
-        if audio.nome_igual(nome, self.cfg["entrada"]) or (
-                not self.cfg["entrada"] and self.cfg["modo"] and audio.nome_igual(nome, self.cfg["modo"]["nome_entrada"])):
+        if self.principal(nome):
             return dict(entrada=nome, modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])
         m = self.cfg["mics"].get(" ".join(nome.split()), {})
         return dict(entrada=nome, modo=m.get("modo"), ganho=m.get("ganho", 1.0))
+
+    def ajuste_de(self, nome):
+        """O que ja foi feito neste microfone: delay medido (ms) e volume calibrado."""
+        m = self.mic_de(nome)
+        g = m["modo"] or {}
+        return dict(ms=(g.get("tempos") or {}).get(str(self.cfg["folga"]), g.get("ms")), calibrado=m["ganho"] != 1.0)
+
+    def ajustes(self):
+        """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
+        pr = " ".join((self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada") or "").split())
+        return dict(principal=pr, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
+            "": dict(ms=None, calibrado=self.cfg["ganho_mic"] != 1.0), **{n: self.ajuste_de(n) for n in self.cfg["mics"]}})
+
+    def guardar_mic(self, nome, **o):
+        """Guarda o ajuste (modo) ou a calibracao (ganho) de um microfone. Sem nome, o principal."""
+        m = self.mic_de(nome) if nome else None
+        if m is None or (m["modo"] is self.cfg["modo"] and self.principal(nome)):
+            if "modo" in o:
+                self.cfg["modo"] = o["modo"]
+            if "ganho" in o:
+                self.cfg["ganho_mic"] = o["ganho"]
+            self.lembrar_mic()
+        else:
+            self.cfg["mics"][" ".join(nome.split())] = dict(modo=o.get("modo", m["modo"]), ganho=o.get("ganho", m["ganho"]))
+        self.salvar_cfg()
+
+    def principal(self, nome):
+        return audio.nome_igual(nome, self.cfg["entrada"]) or bool(
+            not self.cfg["entrada"] and self.cfg["modo"] and audio.nome_igual(nome, self.cfg["modo"]["nome_entrada"]))
 
     def lembrar_mic(self):
         nome = self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada")
@@ -576,11 +606,13 @@ class App:
             def nome(d):
                 return self.sd.query_devices(d)["name"] if d is not None and d >= 0 else None
             return a, nome(a["entrada_padrao"]), nome(a["saida_padrao"])
+        await self.calar()
         try:
             a, ent, sai = await no_som(ver)
         except audio.ErroDeSom as e:
             return erro(str(e))
-        return web.json_response(dict(entradas=a["entradas"], saidas=a["saidas"],
+        ajustes = {" ".join(n.split()): self.ajuste_de(n) for n in a["entradas"]}
+        return web.json_response(dict(entradas=a["entradas"], saidas=a["saidas"], ajustes=ajustes,
                                       entrada=self.cfg["entrada"] if self.cfg["entrada"] in a["entradas"] else ent,
                                       saida=self.cfg["saida"] if self.cfg["saida"] in a["saidas"] else sai,
                                       modo=self.cfg["modo"], folga=self.cfg["folga"], ganho_mic=self.cfg["ganho_mic"]))
@@ -598,6 +630,7 @@ class App:
             self.cfg["folga"] = d["folga"]
         self.pc.nome = self.cfg["saida"]
         self.salvar_cfg()
+        await self.mandar(self.estado())
         return web.json_response(dict(modo=self.cfg["modo"], ganho_mic=self.cfg["ganho_mic"]))
 
     async def volume(self, req):
@@ -615,37 +648,68 @@ class App:
         with open(self.dados / "som.log", "a", encoding="utf-8") as f:
             f.write(time.strftime("%d/%m %H:%M:%S ") + texto + "\n")
 
+    async def calar(self):
+        e, self.escuta = self.escuta, None
+        if e:
+            await no_som(e.fechar)
+
+    async def escutar(self, req):
+        """Mostra na tela quem esta falando em cada microfone. Lista vazia desliga."""
+        nomes = [str(x) for x in (await req.json()).get("mics") or []][:4]
+        async with self.trava:
+            await self.calar()
+            if nomes and not self.sessao and not self.ajustando:
+                ganhos = [self.mic_de(n)["ganho"] for n in nomes]
+                self.escuta = e = await no_som(lambda: audio.Escuta(self.sd, nomes, ganhos))
+                asyncio.ensure_future(self.mostrar_vozes(e))
+        return web.json_response({})
+
+    async def mostrar_vozes(self, e):
+        parado = False
+        while self.escuta is e:
+            if not self.ws:                 # fecharam a janela
+                await self.calar()
+                return
+            n = e.niveis()
+            if any(n) or not parado:
+                await self.mandar(dict(k="vozes", n=n))
+            parado = not any(n)
+            await asyncio.sleep(0.06)
+
     async def calibrar(self, req):
         """A pessoa canta a parte mais forte por alguns segundos; sai um volume fixo, que nao muda durante a musica."""
         if self.ajustando or self.sessao:
             return erro("O som está em uso. Pare a música antes.")
+        nome = (await req.json()).get("mic")
         self.ajustando = True
+        await self.calar()
         laco = asyncio.get_running_loop()
 
         def mostrar(o):
             laco.call_soon_threadsafe(lambda: asyncio.ensure_future(self.mandar(dict(k="calibra", **o))))
         try:
-            r = await no_som(lambda: audio.calibrar(self.sd, self.cfg["entrada"], self.cfg["saida"], mostrar, self.pc.baixar_mic))
+            r = await no_som(lambda: audio.calibrar(self.sd, nome or self.cfg["entrada"], self.cfg["saida"], mostrar, self.pc.baixar_mic))
         except audio.ErroDeSom as e:
             return erro(str(e))
         finally:
             self.ajustando = False
-        self.anotar(f"calibracao: {r}")
+        self.anotar(f"calibracao de {nome or 'principal'}: {r}")
         if r["ok"]:
-            self.cfg["ganho_mic"] = r["ganho"]
-            self.lembrar_mic()
-            self.salvar_cfg()
+            self.guardar_mic(nome, ganho=r["ganho"])
+            await self.mandar(self.estado())
         return web.json_response(r)
 
     async def ajustar(self, req):
         if self.ajustando or self.sessao:
             return erro("O som está em uso. Pare a música antes.")
+        nome = (await req.json()).get("mic")
         self.ajustando = True
+        await self.calar()
         laco = asyncio.get_running_loop()
 
         def fazer():
             audio.prioridade_alta()
-            ent, sai = audio.resolver(self.sd, self.cfg["entrada"], self.cfg["saida"])
+            ent, sai = audio.resolver(self.sd, nome or self.cfg["entrada"], self.cfg["saida"])
             return audio.ajustar_separado(self.sd, ent, sai, lambda p, m: laco.call_soon_threadsafe(
                 lambda: asyncio.ensure_future(self.mandar(dict(k="ajuste", p=p)))), self.anotar, self.pc.fator)
         try:
@@ -654,9 +718,8 @@ class App:
             return erro(str(e))
         finally:
             self.ajustando = False
-        self.cfg["modo"] = melhor
-        self.lembrar_mic()
-        self.salvar_cfg()
+        self.guardar_mic(nome, modo=melhor)
+        await self.mandar(self.estado())
         return web.json_response(melhor)
 
     async def sair(self, req):
@@ -744,6 +807,7 @@ def criar(sd, dados, codigo=""):
             t.cancel()
         if app.processo:
             app.processo.kill()
+        await app.calar()
         await app.fechar_sessao()
         await no_som(motor.PLACA.desligar)
     web_app.cleanup_ctx.append(ciclo)
@@ -761,7 +825,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/som", r("som"))
     web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
-    for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "atualizar", "novidades_vistas", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+    for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))

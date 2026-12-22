@@ -484,6 +484,51 @@ def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
     return dict(base, modo="WASAPI exclusivo", bloco=FOLGAS[1]["bloco"], ritmo=ritmo, ms=ms, tempos=tempos, falhas=0)
 
 
+class Escuta:
+    """Liga varios microfones so para ver quem esta falando em qual. Nada e gravado nem tocado."""
+
+    def __init__(self, sd, nomes, ganhos):
+        recarregar(sd)
+        ids = aparelhos(sd)["ids_entrada"]
+        self.streams, self.picos, self.ganhos = [], [0.0] * len(nomes), ganhos
+        self.fundo, self.topo = [0.004] * len(nomes), 0.0
+        for k, nome in enumerate(nomes):
+            ent = next((i for n, i in ids.items() if nome_igual(n, nome)), None)
+            if ent is None:
+                continue
+
+            def ouvir(x, q, t, status, k=k):
+                x = para_float(x)
+                self.picos[k] = max(self.picos[k], float(np.sqrt((x ** 2).mean())))
+            try:
+                info = sd.query_devices(ent)
+                s = sd.InputStream(device=ent, samplerate=int(info["default_samplerate"]), channels=min(2, info["max_input_channels"]),
+                                   dtype="float32", extra_settings=sd.WasapiSettings(auto_convert=True), callback=ouvir)
+                s.start()
+                self.streams.append(s)
+            except Exception:
+                pass                # este nao acende, os outros sim
+
+    def niveis(self):
+        """0 a 1 para cada microfone. O som de uma pessoa chega em todos: so acende onde ela esta perto."""
+        f = []
+        for k, g in enumerate(self.ganhos):
+            v, self.picos[k] = self.picos[k] * g, 0.0
+            self.fundo[k] = v if v < self.fundo[k] else self.fundo[k] * 1.004 + 1e-6
+            f.append(v if v > max(0.006, 3.5 * self.fundo[k]) else 0.0)
+        self.topo = max(max(f, default=0), self.topo * 0.85)      # lembra por uns instantes: o eco chega depois
+        return [round(min(1.0, (v / 0.15) ** 0.5), 2) if v and v >= 0.5 * self.topo else 0 for v in f]
+
+    def fechar(self):
+        for s in self.streams:
+            try:
+                s.stop()
+                s.close()
+            except Exception:
+                pass
+        self.streams = []
+
+
 def calibrar(sd, nome_entrada, nome_saida, mostrar, baixar, segundos=10):
     """Ouve a pessoa cantando forte e acha o volume certo do microfone. Devolve dict(ok, ganho, motivo)."""
     recarregar(sd)
