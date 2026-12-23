@@ -45,7 +45,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 #atexto{display:grid;gap:12px;color:var(--soft);font-size:18px}
 #atexto ol{margin:0;padding-left:1.3em;display:grid;gap:10px}
 #atexto b{color:var(--ink)}
-@media(max-height:640px){#cara{display:none}}
+
 @media(prefers-reduced-motion:reduce){#cantor{transform:none!important}}
 
 #ficha #porque{color:var(--ink)}
+
+/* os botoes ficam sempre a vista, mesmo rolando a lista de avatares */
+#entrar{padding-bottom:0}
+.pe{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;gap:10px;margin:auto -20px 0;padding:14px 20px max(18px,env(safe-area-inset-bottom));background:linear-gradient(#070b1400,#070b14e0 22px,#070b14)}
+.pe #repetido{flex:1 1 100%}.pe button{min-height:64px;border-radius:32px;padding:0 14px;font-size:18px}.pe #virar{flex:2 1 0;font-size:20px}.pe #desistir{flex:1 1 0;background:#242c3d}
+#cara{width:100px}#ficha{margin-top:10px;gap:9px}#entrar h1{font-size:clamp(30px,8.400vw,38px)}#nome{min-height:54px}#avs button{padding:3px}#avs{gap:4px;margin:0}
+@media(max-height:640px){#cara{display:none}}

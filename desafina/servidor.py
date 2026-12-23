@@ -611,6 +611,7 @@ class App:
                 self.salvar_cfg()
         self.celulares = lista
         for i in agora.keys() - antes.keys():
+            self.cfg["vozes"].setdefault(agora[i], self.vol_de(agora[i]))         # o mesmo volume na tela do PC e na dele
             self.pedir_hub(dict(k="recado", id=i, o=dict(k="vol", v=self.vol_de(agora[i]))))
         self.contar_gente()
 
