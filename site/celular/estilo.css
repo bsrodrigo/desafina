@@ -25,16 +25,22 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 #avs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:4px 0 8px}
 #avs button{min-height:0;aspect-ratio:1;padding:5px;border-radius:50%;background:none;border:3px solid transparent}
 #avs button[aria-checked=true]{border-color:var(--c);background:#ffffff14}
+.usado{position:relative}#avs .usado svg{opacity:.28}.usado::after{content:"";position:absolute;left:14%;right:14%;top:calc(50% - 1.500px);height:3px;border-radius:2px;background:#fff;transform:rotate(-45deg)}
+#cores{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin-bottom:8px}#cores button{min-height:0;aspect-ratio:1;padding:0;border-radius:50%;background:none;position:relative}#cores button::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--k)}#cores .usado::before{opacity:.35}#cores button[aria-checked=true]{box-shadow:inset 0 0 0 3px #fff}
+.rotulo{font-weight:700}
+#repetido{padding:14px 18px;border-radius:22px;background:#ffd23f;color:var(--tinta);font-weight:700;line-height:1.3}.treme{animation:treme .34s}@keyframes treme{25%{transform:translateX(-7px)}50%{transform:translateX(7px)}75%{transform:translateX(-4px)}}
+#rede{display:flex;gap:14px;align-items:center;padding:14px 18px;border-radius:22px;background:#ffd23f;color:var(--tinta);margin-bottom:18px;line-height:1.3}#rede b{display:block}#rede svg,#eu svg{width:30px;height:30px;flex:none;fill:none;stroke:currentColor;stroke-width:2.200;stroke-linecap:round;stroke-linejoin:round}
 #avs svg{display:block;width:100%;height:100%}
 #porque{color:var(--soft);font-size:15px;text-align:center;text-wrap:pretty}
 #palco{align-items:center;text-align:center;justify-content:space-between;gap:16px;user-select:none;-webkit-user-select:none}
-#estado{min-height:44px;padding:10px 20px;border-radius:22px;background:#070b14b3;font-weight:700}
-#estado.ruim{background:#ffd23f;color:var(--tinta)}
+#estado{text-align:left;min-height:44px;padding:9px 16px 9px 14px;border-radius:22px;font-weight:700;font-size:16px;line-height:26px;margin-right:auto!important;color:var(--tinta);display:flex;gap:10px}#estado::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;flex:none;margin-top:8px}
+#estado.vivo{background:#34d27b}#estado.fora{background:#ff4d4d;color:#fff}#estado.ruim{background:#ffd23f}#estado.fora::before{animation:pisca 1s infinite alternate}@keyframes pisca{to{opacity:.25}}
 #cantor{width:min(56vw,30dvh,240px);will-change:transform}
-#dica{color:var(--soft);min-height:3em;max-width:30ch;text-wrap:balance}
+#dica{color:var(--ink);min-height:3em;max-width:30ch;text-wrap:balance}
+#palco .cima{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%}#sair{min-height:44px;padding:0 20px;border-radius:22px;background:#ff3b4e;color:#fff}#sair:active{background:#d92b3d}#eu{min-height:44px;width:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}#eu svg{width:22px;height:22px}#quem{overflow-wrap:anywhere;max-width:100%}
+#palco .acoes{padding:16px;border-radius:32px;background:#070b14b8}#palco .acoes label{display:flex;justify-content:space-between;font-weight:700;padding:0 6px}#voln{font-variant-numeric:tabular-nums}#vol{width:100%;height:44px;margin:0;accent-color:var(--c)}
 #palco .acoes{display:grid;gap:10px;width:100%}
-#mudo.sim{background:#ffd23f;color:var(--tinta)}
-#mudo{min-height:64px;border-radius:32px;font-size:20px}
+#mudo{width:104px;height:104px;min-height:0;padding:0;border-radius:50%;background:var(--c);color:var(--tinta);display:grid;place-items:center;flex:none;box-shadow:0 0 0 8px #070b1480}#mudo:active{background:var(--c);filter:brightness(.9)}#mudo svg{width:48px;height:48px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#mudo .corte{display:none}#mudo.sim{background:#ff3b4e;color:#fff}#mudo.sim .corte{display:block}
 #aviso{justify-content:center;gap:20px}
 #atexto{display:grid;gap:12px;color:var(--soft);font-size:18px}
 #atexto ol{margin:0;padding-left:1.3em;display:grid;gap:10px}
@@ -42,5 +48,4 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 @media(max-height:640px){#cara{display:none}}
 @media(prefers-reduced-motion:reduce){#cantor{transform:none!important}}
 
-#palco .acoes button{background:#070b14b8}#palco .acoes button:active{background:#070b14}#palco .acoes #mudo.sim{background:#ffd23f}
 #ficha #porque{color:var(--ink)}

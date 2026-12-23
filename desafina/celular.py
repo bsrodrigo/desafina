@@ -125,7 +125,7 @@ class Celular:
         from OpenSSL import SSL
         from .canal.rtcsctptransport import RTCSctpTransport
         self.casa, self.apelido, self.para = casa, apelido, None
-        self.id, self.nome, self.av, self.taxa, self.mudo = None, "", 0, 48000, False
+        self.id, self.nome, self.av, self.cor, self.taxa, self.mudo = None, "", 0, "", 48000, False
         self.visto, self.fechado, self.relogio, self.recados = time.monotonic(), False, None, None
         self.dtls = SSL.Connection(casa.contexto, None)
         self.dtls.set_accept_state()
@@ -223,6 +223,12 @@ class Celular:
         k = o.get("k")
         if k == "eco":
             self.mandar(o)
+        elif k == "oi":                     # ainda escolhendo o nome: quer saber quem ja esta na roda
+            self.mandar(self.casa.gente)
+        elif k == "sair":
+            self.fechar()
+        elif k == "vol" and self.id:
+            self.casa.dizer(dict(k="vol", id=self.id, v=max(0.0, min(1.0, float(o.get("v") or 0)))))
         elif k == "ola":
             novo = self.id is None
             i = re.sub(r"\W", "", str(o.get("id") or ""))[:16]
@@ -230,6 +236,8 @@ class Celular:
                 return
             self.id, self.taxa = i, int(o.get("taxa") or 48000)
             self.nome, self.av = " ".join(str(o.get("nome") or "").split())[:18] or "Cantor", int(o.get("av") or 0) % 18
+            cor = str(o.get("cor") or "")
+            self.cor = cor if re.fullmatch(r"#[0-9a-f]{6}", cor) else ""
             self.mudo = bool(o.get("mudo"))
             if novo:
                 self.casa.chegou(self)
@@ -262,6 +270,7 @@ class Casa(asyncio.DatagramProtocol):
         self.contexto.set_options(SSL.OP_NO_QUERY_MTU)
         self.rede = self.dentro = None
         self.por_apelido, self.caminhos, self.lugares, self.ouvintes = {}, {}, {}, {}
+        self.gente = dict(k="gente", lista=[])
         self.filas, self.medidas = {}, {}       # medidas: pacotes que chegaram, que foram para o som, e o pico
 
     def connection_made(self, rede):
@@ -334,7 +343,7 @@ class Casa(asyncio.DatagramProtocol):
             while nome.lower() in usados:
                 nome, n = f"Celular de {c.nome} {n}", n + 1
             usados.add(nome.lower())
-            lista.append(dict(id=c.id, n=self.lugares[c.id], mic=nome, nome=c.nome, av=c.av, taxa=c.taxa, mudo=c.mudo))
+            lista.append(dict(id=c.id, n=self.lugares[c.id], mic=nome, nome=c.nome, av=c.av, cor=c.cor, taxa=c.taxa, mudo=c.mudo))
         tmp = self.dados / "celulares.tmp"
         tmp.write_text(json.dumps(dict(porta=self.dentro.get_extra_info("sockname")[1], lista=lista)), encoding="utf-8")
         for _ in range(5):
@@ -387,10 +396,24 @@ class Dentro(asyncio.DatagramProtocol):
         pass
 
 
-def convite(eu, porta):
+def nome_do_wifi():
+    """O nome da rede sem fio deste PC, para o celular saber em qual entrar. Vazio no cabo, ou se o Windows nao contar."""
+    if sys.platform != "win32":
+        return os.environ.get("DESAFINA_WIFI", "")
+    import subprocess
+    try:
+        r = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True, timeout=4, creationflags=0x08000000)
+        achou = re.search(rb"^\s*SSID\s*:\s*(.+?)\s*$", r.stdout, re.M)
+        return achou[1].decode("utf-8", "replace")[:32] if achou else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def convite(eu, porta, wifi=""):
     """O endereco que vai no QR. O que vem depois do # fica so no celular: nem o site recebe."""
     ips = "_".join("%08x" % int(ipaddress.ip_address(x)) for x in enderecos())
-    return f"{SITE}#1.{ips}.{porta}.{eu['apelido']}.{eu['chave']}.{eu['marca']}"
+    return f"{SITE}#1.{ips}.{porta}.{eu['apelido']}.{eu['chave']}.{eu['marca']}" + (
+        "." + base64.urlsafe_b64encode(wifi.encode()).decode().rstrip("=") if wifi else "")
 
 
 async def rodar(dados):
@@ -409,7 +432,11 @@ async def rodar(dados):
             continue
     await laco.create_datagram_endpoint(lambda: Dentro(casa), local_addr=("127.0.0.1", 0))
     casa.avisar()
-    dizer(dict(k="pronto", convite=convite(casa.eu, porta), porta=porta, ips=enderecos()))
+
+    async def convidar():
+        wifi = await asyncio.to_thread(nome_do_wifi)
+        dizer(dict(k="pronto", convite=convite(casa.eu, porta, wifi), porta=porta, ips=enderecos(), wifi=wifi))
+    await convidar()
     asyncio.ensure_future(casa.vigiar())
 
     def ler():
@@ -423,12 +450,16 @@ async def rodar(dados):
         except ValueError:
             return
         if o.get("k") == "convite":
-            dizer(dict(k="pronto", convite=convite(casa.eu, porta), porta=porta, ips=enderecos()))
+            asyncio.ensure_future(convidar())
         elif o.get("k") == "tirar":
             for c in casa.celulares():
                 if c.id == o.get("id"):
                     c.mandar(dict(k="tchau"))
                     laco.call_later(0.2, c.fechar)
+        elif o.get("k") == "gente":
+            casa.gente = o
+            for c in list(casa.por_apelido.values()):
+                c.mandar(o)
         elif o.get("k") == "recado":
             for c in casa.celulares():
                 if o.get("id") in (None, c.id):

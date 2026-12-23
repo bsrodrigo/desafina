@@ -181,6 +181,7 @@ class Tocador:
         ganho, manda_antes, fim_antes, sorte = 0.0, None, 0.0, np.random.default_rng(0)
         painel[POS] = painel[FALHAS] = painel[ATRASOS] = painel[PIOR] = 0
         self.filtros, vizinhos, relogio = None, microfone.Vizinhos(len(mics)), time.perf_counter
+        partilha = microfone.Partilha(len(mics))
 
         def cb(sai, q, t, status, ent=None):
             nonlocal ganho, manda_antes, fim_antes, presenca
@@ -199,10 +200,11 @@ class Tocador:
             canta = bool(hora[min(int(p * 50 / taxa), len(hora) - 1)])
             crus = [audio.para_float(ent)] if ent is not None else [
                 j.tirar(q) if j else np.zeros(q, np.float32) for j in self.juntas]
-            y = np.zeros(q, np.float32)
-            for f, x, m, v in zip(fs, mics, crus, vols):
-                y += f.processar(m * x["ganho"], 4.0 * v ** 2, real, canta)
+            saem = [f.processar(m * x["ganho"], 4.0 * v ** 2, real, canta) for f, x, m, v in zip(fs, mics, crus, vols)]
+            y = saem[0]
             if len(fs) > 1:
+                antes, agora = partilha.dividir([f.forca * f.porta ** 2 * (v > 0.02) for f, v in zip(fs, vols)], q / taxa)
+                y = sum(s * np.linspace(a, b, q, dtype=np.float32) for s, a, b in zip(saem, antes, agora))
                 for f, meu in zip(fs, vizinhos.ouvir([f.forca for f in fs], q / taxa)):
                     f.minha = bool(meu)
             y = limite_voz.processar(y)         # voz muito forte segura a voz, nao a musica

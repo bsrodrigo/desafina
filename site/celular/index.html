@@ -16,25 +16,36 @@
 <canvas id="luz" aria-hidden="true"></canvas>
 
 <main id="entrar" hidden>
- <h1>Quem vai cantar?</h1>
- <form id="ficha">
+ <div id="rede" role="status" hidden></div>
+ <h1 id="etit">Quem vai cantar?</h1>
+ <form id="ficha" novalidate>
   <div id="cara" aria-hidden="true"></div>
   <label for="nome">Seu nome</label>
-  <input id="nome" maxlength="18" autocomplete="given-name" autocapitalize="words" enterkeyhint="go" placeholder="Escreva seu nome">
-  <div id="avs" role="radiogroup" aria-label="Escolha o avatar"></div>
+  <input id="nome" maxlength="18" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="Escreva seu nome" aria-describedby="repetido">
+  <span class="rotulo" id="ravs">Avatar</span>
+  <div id="avs" role="radiogroup" aria-labelledby="ravs"></div>
+  <span class="rotulo" id="rcores">Cor</span>
+  <div id="cores" role="radiogroup" aria-labelledby="rcores"></div>
+  <p id="repetido" role="alert" hidden></p>
   <button class="cheio" id="virar">Virar microfone</button>
+  <button type="button" id="desistir" hidden>Voltar sem mudar</button>
   <p id="porque">O celular vai pedir pra usar o microfone. Sua voz vai direto pro computador, pelo Wi-Fi, e não fica gravada aqui.</p>
  </form>
 </main>
 
 <main id="palco" hidden>
- <p id="estado" role="status"></p>
+ <div class="cima">
+  <p id="estado" role="status"></p>
+  <button id="eu" aria-label="Trocar nome, avatar ou cor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.200 4.300a1.900 1.900 0 0 1 2.700 0l.8.8a1.900 1.900 0 0 1 0 2.700L8.500 19 4 20zM14 6.500l3.500 3.500"/></svg></button>
+  <button id="sair">Sair</button>
+ </div>
  <div id="cantor"></div>
  <h1 id="quem"></h1>
  <p id="dica"></p>
+ <button id="mudo" aria-label="Desligar o microfone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="2.500" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3"/><path class="corte" d="M4 3l16 18"/></svg></button>
  <div class="acoes">
-  <button id="mudo">Silenciar</button>
-  <button id="trocar">Trocar nome ou avatar</button>
+  <label for="vol"><span>Volume da sua voz na caixa</span><output id="voln" for="vol"></output></label>
+  <input id="vol" type="range" min="0" max="100" value="75">
  </div>
 </main>
 

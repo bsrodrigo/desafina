@@ -21,6 +21,7 @@ class Cantor:
         self.volta = volta
         self.nivel, self.ultimo = 0.0, 0.0
         self.visto, self.estoura, self.pico, self.estouros = 0, 0, 0.0, []
+        self.segundos = []          # de cada segundo: quao forte chegou, e se a pessoa cantava
 
     def soltar(self):
         self.cru = self.limpa = self.fala = None
@@ -33,6 +34,7 @@ class Cantor:
         estouro = float((x > 0.985).mean())
         self.pico = max(self.pico, float(x.max()))
         self.estouros.append(estouro)
+        self.segundos.append((float(np.percentile(x[::4], 99)), self.nivel > 0.1))
         self.estoura = 4 if estouro > 0.01 else max(0, self.estoura - 1)
 
     def ouvir(self, quais, centros, taxa):
@@ -64,7 +66,7 @@ class Sessao:
         linhas = [dict(v, a=v["a"] + let["ajuste"], b=v["b"] + let["ajuste"]) for v in let["versos"]]
         self.encerrar = False
         self.parar = threading.Event()
-        self.resumo = ""
+        self.resumo, self.costuma = "", []
         self.chaves = [(m["entrada"], saida) for m in mics]
         self._pausado = False
         self.painel = None
@@ -170,7 +172,7 @@ class Sessao:
         else:
             pts, quanto = ps[0].parcial(ate)
         o = dict(k="fim", pts=pts, versos=ps[0].por_linha(1e9 if ate is None else ate), falhas=falhas, quanto=round(quanto, 3),
-                 resumo=self.resumo)
+                 resumo=self.resumo, costuma=self.costuma)
         if len(ps) > 1:
             o["cada"] = [dict(pts=a, parte=round(b, 3)) for a, b in (p.individual(ate) for p in ps)]
         return o
@@ -194,6 +196,8 @@ class Sessao:
         cada = "; ".join(f"microfone {i + 1}: pico {c.pico:.2f}, estourou {100 * float(np.mean(c.estouros or [0])):.1f}%, "
                          f"fila secou {int(self.painel[SECOU + i])}, delay {c.volta * 1000:.0f} ms"
                          for i, c in enumerate(self.cantores))
+        # quanto cada um costuma chegar enquanto canta: um celular acerta o volume por aqui, de uma musica para a outra
+        self.costuma = [float(np.median(v)) if len(v := [p for p, canta in c.segundos if canta]) >= 15 else None for c in self.cantores]
         self.resumo = (f"falhas do aparelho {int(self.painel[FALHAS])}, blocos atrasados {int(self.painel[ATRASOS])}, "
                        f"pior bloco {self.painel[PIOR]:.0%} do prazo, bloco {self.modo['bloco']}, {self.modo['modo']}, "
                        f"{self.modo.get('ritmo')}. {cada}")

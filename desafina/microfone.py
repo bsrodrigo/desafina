@@ -259,6 +259,29 @@ class Vizinhos:
         return meu
 
 
+class Partilha:
+    """Varios microfones abertos: divide o volume entre eles conforme quem esta cantando, como uma mesa de som automatica.
+
+    Dois celulares lado a lado pegam a mesma voz, cada um com o seu atraso. Somados inteiros, a voz sai dobrada e a volta
+    caixa-microfone fica mais forte: e dai que nasce a microfonia. Aqui a soma vale sempre um microfone aberto so. Quem
+    canta fica com quase tudo; dois cantando igual dividem. Nao mexe na nota, que e medida antes.
+    """
+    EXPOENTE = 0.7          # 0,5 so segura a potencia; 1 faria a voz mais fraca de um dueto sumir
+
+    def __init__(self, n):
+        self.p, self.g = np.zeros(n), np.full(n, 1.0 / n ** 0.5)
+
+    def dividir(self, forcas, dt):
+        """forcas: potencia da voz que cada microfone esta deixando passar. Devolve o volume de cada um, antes e agora."""
+        f = np.asarray(forcas, float)
+        self.p = np.where(f > self.p, self.p + (f - self.p) * (1 - np.exp(-dt / 0.01)), self.p * np.exp(-dt / 0.25))
+        antes, total = self.g, self.p.sum()
+        if total > 1e-8:
+            alvo = (self.p / total) ** self.EXPOENTE
+            self.g = antes + (alvo - antes) * (1 - np.exp(-dt / np.where(alvo > antes, 0.015, 0.06)))
+        return antes, self.g
+
+
 class Limitador:
     """Segura o pico da soma de voz e musica: o ganho desliza dentro do bloco (nunca salta) e o que ainda passar e dobrado."""
 

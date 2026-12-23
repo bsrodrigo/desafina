@@ -19,15 +19,11 @@ DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
 NOVIDADES = ["Seu celular vira microfone: em Cantar junto, toque em Entrar com o celular e leia o código.",
-             "Menos delay em todos os microfones: o som usa o menor tempo que o seu PC aguenta.",
-             "Meça o delay de todos os microfones de uma vez, em Som.",
+             "No celular dá pra escolher nome, avatar e cor, mudar o seu volume e desligar o microfone.",
+             "Menos microfonia com vários microfones ou celulares perto um do outro.",
+             "Cada microfone tem o seu volume, que dá pra mudar cantando.",
              "Na pesquisa, toque em várias músicas pra pôr na fila sem sair dela, e desça pra ver mais.",
-             "O Desafina guarda as suas pesquisas recentes.",
-             "O delay de cada microfone é medido com mais precisão, e a voz não fica mais presa no começo da música.",
-             "No Cantar junto, cada microfone tem o seu volume, que dá pra mudar cantando.",
-             "A tela de preparo explica a versão rápida e a versão final, e mostra cada etapa.",
-             "Organize a fila: arraste pra cima a música que você quer primeiro.",
-             "O aviso de versão nova aparece assim que você abre o Desafina."]
+             "Menos delay, e um botão em Som que mede todos os microfones de uma vez."]
 
 
 def numeros(v):

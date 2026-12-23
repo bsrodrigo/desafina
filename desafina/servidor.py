@@ -37,7 +37,7 @@ def video_do_youtube(texto):
     return f"https://www.youtube.com/watch?v={v}" if v and re.fullmatch(r"[\w-]{11}", v) else None
 
 
-GANHO_CELULAR = 2.5         # o microfone do celular, sem os tratamentos dele, chega baixo
+GANHO_CELULAR = 4.0         # o microfone do celular, sem os tratamentos dele, chega baixo
 
 
 class App:
@@ -79,7 +79,7 @@ class App:
         self.acabou = self.viu_janela = False
         self.ajustando = False
         self.celulares, self.hub, self.convite = [], None, None
-        self.medidas, self.medidas_antes = {}, {}
+        self.medidas, self.medidas_antes, self.wifi = {}, {}, ""
         (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
         self.de_fato = None         # o microfone que toca quando o escolhido nao existe, ou ninguem escolheu ainda
@@ -533,6 +533,20 @@ class App:
         g = m["modo"] or {}
         return dict(ms=audio.tempo_na_folga(g, self.cfg["folga"]) if g.get("tempos") else g.get("ms"), calibrado=m["ganho"] != 1.0)
 
+    def por_volume(self, nome, v):
+        """Cada microfone tem o seu volume, que muda na hora mesmo com a musica tocando."""
+        self.cfg["vozes"][nome] = v
+        if self.sessao and nome in self.quais:
+            self.sessao.vols[self.quais.index(nome)] = v
+
+    def contar_gente(self):
+        """Avisa os celulares de quem ja esta na roda, para ninguem repetir nome, avatar ou cor."""
+        lista = [dict(nome=str(p.get("nome")), av=p.get("av"), cor=p.get("cor") or "") for p in self.ler("disputa.json", {}).get("junto") or []
+                 if not p.get("cel") and not re.fullmatch(r"Cantor \d", str(p.get("nome")))]
+        lista += [dict(id=c["id"], nome=c["nome"], av=c["av"], cor=c["cor"]) for c in self.celulares]
+        if self.hub:
+            self.pedir_hub(dict(k="gente", lista=lista))
+
     # --- celular como microfone (celular.py)
     async def ligar_hub(self):
         """Liga o processo que conversa com os celulares e segue ligado ate o Desafina fechar."""
@@ -560,8 +574,14 @@ class App:
             except ValueError:
                 continue
             if o["k"] == "pronto":
-                self.convite = o["convite"]
+                self.convite, self.wifi = o["convite"], o.get("wifi") or ""
                 self.anotar(f"celular: porta {o['porta']}, enderecos {o['ips']}")
+                self.contar_gente()
+            elif o["k"] == "vol":
+                nome = next((c["mic"] for c in self.celulares if c["id"] == o["id"]), None)
+                if nome:
+                    self.por_volume(nome, o["v"])
+                    self.salvar_cfg()
             elif o["k"] == "medidas":
                 self.medidas = o["m"]
                 continue
@@ -590,6 +610,9 @@ class App:
                     self.quais[self.quais.index(velho)] = novo
                 self.salvar_cfg()
         self.celulares = lista
+        for i in agora.keys() - antes.keys():
+            self.pedir_hub(dict(k="recado", id=i, o=dict(k="vol", v=self.vol_de(agora[i]))))
+        self.contar_gente()
 
     async def celular(self, req):
         """O QR para um celular entrar, ou tira um que ja entrou."""
@@ -610,14 +633,16 @@ class App:
             return erro("Este PC não está em nenhuma rede. Ligue no mesmo Wi-Fi do celular, ou no cabo do roteador.")
         import segno
         q = segno.make(self.convite, error="m")
-        return web.json_response(dict(svg=q.svg_inline(border=2, dark="#070b14", light="#ffffff", omitsize=True), url=self.convite))
+        return web.json_response(dict(svg=q.svg_inline(border=2, dark="#070b14", light="#ffffff", omitsize=True), url=self.convite,
+                                      wifi=self.wifi))
 
     def nome_principal(self):
         return " ".join((self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada") or "").split())
 
     def vol_de(self, nome):
         """O volume deste microfone na caixa (0 a 1). Quem nunca foi mexido usa o geral."""
-        return self.cfg["vozes"].get(" ".join(nome.split()), self.cfg["volumes"]["mic"])
+        geral = self.cfg["volumes"]["mic"]
+        return self.cfg["vozes"].get(" ".join(nome.split()), max(0.75, geral) if nome.startswith("Celular de ") else geral)
 
     def ajustes(self):
         """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
@@ -639,7 +664,8 @@ class App:
                 self.cfg["ganho_mic"] = o["ganho"]
             self.lembrar_mic()
         else:
-            self.cfg["mics"][" ".join(nome.split())] = dict(modo=o.get("modo", m["modo"]), ganho=o.get("ganho", m["ganho"]))
+            nome = " ".join(nome.split())
+            self.cfg["mics"][nome] = {**self.cfg["mics"].get(nome, {}), "modo": o.get("modo", m["modo"]), "ganho": o.get("ganho", m["ganho"])}
         self.salvar_cfg()
 
     def escolher_mic(self, nome):
@@ -677,7 +703,7 @@ class App:
             if o["k"] == "fim":
                 self.ultima = dict(id=i, pts=o["pts"], cada=o.get("cada")) if o["quanto"] >= 0.8 else None
                 self.anotar(f"cantou {i}: nota {o['pts']}, {o['quanto']:.0%} da musica. {o.get('resumo')}")
-                self.anotar_celulares()
+                self.anotar_celulares(o.get("costuma") or [])
                 self.rever_folga(o["falhas"])
         asyncio.ensure_future(self.mandar(o))
 
@@ -688,10 +714,16 @@ class App:
             self.salvar_cfg()
             self.anotar(f"o som falhou {falhas} vezes no menor delay: a proxima musica vai com mais folga")
 
-    def anotar_celulares(self):
-        """Ao fim da musica: o que chegou de cada celular e o que foi para o som."""
+    def anotar_celulares(self, costuma):
+        """Ao fim da musica: o que chegou de cada celular, e o volume dele acertado para a proxima. Nunca no meio de uma."""
         for c in self.celulares:
             if c["mic"] in self.quais:
+                k, g = self.quais.index(c["mic"]), self.mic_de(c["mic"])["ganho"]
+                x = costuma[k] if k < len(costuma) else None
+                if x and x > 0.01 and not self.cfg["mics"].get(c["mic"], {}).get("fixo"):
+                    novo = round(float(max(1.5, min(10.0, 0.5 / x))), 2)
+                    self.guardar_mic(c["mic"], ganho=novo)
+                    self.anotar(f"{c['mic']}: costuma chegar em {x:.3f}, ganho de {g} para {novo}")
                 m, a = self.medidas.get(c["id"], [0, 0, 0]), self.medidas_antes.get(c["id"], [0, 0, 0])
                 self.anotar(f"{c['mic']}: chegaram {m[0] - a[0]} pacotes, foram para o som {m[1] - a[1]}, pico {m[2]}")
 
@@ -702,7 +734,7 @@ class App:
             falhas = s.falhas if s.painel is not None else 0
             await no_som(s.fechar)
             self.anotar(f"parou no meio: {s.resumo}")
-            self.anotar_celulares()
+            self.anotar_celulares(s.costuma)
             self.rever_folga(falhas)
 
     async def parar(self, req):
@@ -766,6 +798,7 @@ class App:
         if len(json.dumps(d)) > 500_000:
             return erro("Disputa grande demais.")
         self.gravar("disputa.json", dict(disp=d.get("disp"), salvos=d.get("salvos"), junto=d.get("junto")))
+        self.contar_gente()
         return web.json_response({})
 
     # --- som
@@ -820,9 +853,10 @@ class App:
                 if not nome:
                     self.cfg["volumes"][k] = v
                     continue
-                self.cfg["vozes"][nome] = v     # cada microfone tem o seu volume
-                if self.sessao and nome in self.quais:
-                    self.sessao.vols[self.quais.index(nome)] = v
+                self.por_volume(nome, v)
+                for c in self.celulares:
+                    if c["mic"] == nome:
+                        self.pedir_hub(dict(k="recado", id=c["id"], o=dict(k="vol", v=v)))
         self.salvar_cfg()
         return web.json_response({})
 
@@ -879,6 +913,9 @@ class App:
         self.anotar(f"calibracao de {nome or 'principal'}: {r}")
         if r["ok"]:
             self.guardar_mic(nome, ganho=r["ganho"])
+            for c in self.celulares:            # calibrou de proposito: daqui para a frente ninguem mexe
+                if c["mic"] == nome:
+                    self.cfg["mics"].setdefault(nome, {})["fixo"] = True
             await self.mandar(self.estado())
         return web.json_response(r)
 
