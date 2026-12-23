@@ -205,6 +205,8 @@ class Celular:
     def novo_canal(self, c):
         if c.label == "voz":
             c.on("message", self.voz)
+        elif c.label == "rato":            # so o movimento da seta: o que se perder no caminho nao faz falta
+            c.on("message", self.recado)
         else:
             self.recados = c
             c.on("message", self.recado)
@@ -234,6 +236,8 @@ class Celular:
             self.fechar()
         elif k == "aparelho" and self.id and isinstance(o.get("a"), dict):
             self.casa.aparelhos[self.id] = str({x: o["a"][x] for x in list(o["a"])[:10]})[:300]
+        elif k == "rato" and self.id:
+            self.rato(o)
         elif k == "vol" and self.id:
             self.casa.dizer(dict(k="vol", id=self.id, v=max(0.0, min(1.0, float(o.get("v") or 0)))))
         elif k == "ola":
@@ -249,6 +253,24 @@ class Celular:
             if novo:
                 self.casa.chegou(self)
             self.casa.avisar()
+
+    def rato(self, o):
+        """O celular como mouse: onde a seta esta (0 a 1 da tela), um clique, ou rolar a pagina."""
+        f = o.get("f")
+        if f not in ("mover", "clique", "rola", "aqui", "fim"):
+            return
+        try:
+            lim = lambda v, a: max(a, min(1.0, float(v)))
+            r = dict(k="rato", id=self.id, f=f)
+            if o.get("x") is not None:
+                r.update(x=round(lim(o["x"], 0.0), 5), y=round(lim(o["y"], 0.0), 5))
+            if f == "mover":
+                r["n"] = int(o["n"])
+            if f == "rola":
+                r["dy"] = lim(o["dy"], -1.0)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
+        self.casa.dizer(r)
 
     def mandar(self, o):
         if self.recados and not self.fechado and self.recados.readyState == "open":
@@ -277,7 +299,8 @@ class Casa(asyncio.DatagramProtocol):
         self.contexto.set_options(SSL.OP_NO_QUERY_MTU)
         self.rede = self.dentro = None
         self.por_apelido, self.caminhos, self.lugares, self.ouvintes = {}, {}, {}, {}
-        self.gente, self.aparelhos = dict(k="gente", lista=[]), {}
+        self.gente, self.aparelhos = dict(k="gente", lista=[], rato=1), {}     # rato: este PC entende o celular como mouse
+        self.fala = {}
         self.filas, self.medidas = {}, {}       # medidas: pacotes que chegaram, que foram para o som, e o pico
 
     def connection_made(self, rede):
@@ -374,8 +397,22 @@ class Casa(asyncio.DatagramProtocol):
                     c.fechar()
             self.ouvintes = {q: t for q, t in self.ouvintes.items() if agora - t < 2}
 
+    async def contar_fala(self):
+        """Quem esta falando agora, para o avatar de cada um brilhar na tela."""
+        parado = True
+        while True:
+            await asyncio.sleep(0.08)
+            fala, self.fala = self.fala, {}
+            n = {i: round(min(1.0, v ** 0.5 * 2.4), 2) for i, v in fala.items() if v > 0.006}
+            if n or not parado:
+                self.dizer(dict(k="falando", n=n))
+            parado = not n
+
     # --- para quem toca o som, dentro do PC
     def espalhar(self, i, d):
+        x = [v for (v,) in struct.iter_unpack("<h14x", d[4:4 + (len(d) - 4) // 16 * 16])]        # uma amostra a cada 8 basta
+        if x:
+            self.fala[i] = max(self.fala.get(i, 0.0), (sum(v * v for v in x) / len(x)) ** 0.5 / 32768)
         m = self.medidas.setdefault(i, [0, 0, 0.0])
         m[0] += 1
         m[2] = max(m[2], max(map(abs, struct.unpack_from("<8h", d, 4)), default=0) / 32768 if len(d) >= 20 else 0.0)
@@ -445,6 +482,7 @@ async def rodar(dados):
         dizer(dict(k="pronto", convite=convite(casa.eu, porta, wifi), porta=porta, ips=enderecos(), wifi=wifi))
     await convidar()
     asyncio.ensure_future(casa.vigiar())
+    asyncio.ensure_future(casa.contar_fala())
 
     def ler():
         for ln in sys.stdin:
@@ -464,7 +502,7 @@ async def rodar(dados):
                     c.mandar(dict(k="tchau"))
                     laco.call_later(0.2, c.fechar)
         elif o.get("k") == "gente":
-            casa.gente = o
+            casa.gente = o = dict(o, rato=1)
             for c in list(casa.por_apelido.values()):
                 c.mandar(o)
         elif o.get("k") == "recado":

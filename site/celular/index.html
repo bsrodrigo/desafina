@@ -50,12 +50,22 @@
  <h1 id="quem"></h1>
  <p id="vez" role="status" hidden></p>
  <p id="dica"></p>
- <button id="mudo" aria-label="Desligar o microfone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="2.500" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3"/><path class="corte" d="M4 3l16 18"/></svg></button>
+ <div class="mics"><button id="mudo" aria-label="Desligar o microfone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="2.500" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3"/><path class="corte" d="M4 3l16 18"/></svg></button><button id="abremouse" aria-label="Usar o celular como mouse" hidden><svg viewBox="0 0 28 32" aria-hidden="true"><path d="M4 3 24 17.500 14.600 19 9.500 28z"/></svg></button></div>
  <div class="acoes">
   <label for="vol"><span>Volume da sua voz na caixa</span><output id="voln" for="vol"></output></label>
   <input id="vol" type="range" min="0" max="100" value="75">
  </div>
 </main>
+
+<div id="veu" hidden></div>
+<div id="mouse" role="dialog" aria-modal="true" aria-labelledby="mtit" hidden>
+ <div id="mpergunta"><h2 id="mtit">Abrir o mouse?</h2><p>Seu microfone fica desligado enquanto você usa.</p><div><button id="mnao">Cancelar</button><button id="msim" class="cheio">Abrir mouse</button></div></div>
+ <div id="maberto" hidden>
+  <div class="cima"><p id="mcalado"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="2.500" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3M4 3l16 18"/></svg><span>Desligado</span></p><button id="mmeio">Centralizar</button></div>
+  <div class="meio"><p id="mdica" role="status"></p><button id="clica" aria-label="Clicar"><svg viewBox="0 0 28 32" aria-hidden="true"><path d="M4 3 24 17.500 14.600 19 9.500 28z"/></svg><span>Clicar</span></button><p class="mrola">Arraste o dedo no botão pra rolar a tela.</p></div>
+  <button id="fechamouse"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="2.500" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3"/></svg><span>Voltar pro microfone</span></button>
+ </div>
+</div>
 
 <main id="aviso" hidden>
  <h1 id="atit"></h1>

@@ -18,13 +18,10 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Três modos na tela inicial: Coral, Rankeado Solo e Batalha, cada um com a sua cara.",
-             "Batalha: o sorteio monta os duelos, a música se divide entre vocês e quem vence passa de fase.",
-             "Coral: entra quanta gente quiser, com placar que soma 3, 5, 10 músicas ou sem limite.",
-             "Seu celular vira microfone em qualquer modo: toque em Entrar com o celular e leia o código.",
-             "Logo nova, abertura com som, cortina no começo e no fim da música, confete e pódio animado.",
-             "Leve suas músicas pra outro PC: nos três pontinhos, Exportar músicas num e Importar músicas no outro.",
-             "Menos delay, menos microfonia e um volume pra cada microfone."]
+NOVIDADES = ["Celular vira mouse: aponte pra tela, mexa a mão e clique. Cada um tem a sua seta, com nome e cor.",
+             "Código do celular já na tela inicial, sem precisar abrir nenhum modo.",
+             "Quem entrou pelo celular aparece na tela inicial, e o avatar brilha quando a pessoa fala.",
+             "Com o mouse aberto o microfone do celular fica desligado, e volta sozinho quando você fecha."]
 
 
 def numeros(v):

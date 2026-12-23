@@ -204,7 +204,7 @@ Object.assign(window.Desafina,{disputa:{
   const antes=disp.gente.map(q=>({id:q.id,v:soma(q),c:q.notas.length})),ps=[];for(const g of notas)for(const q of g.ps){const p=pessoa(q.id);if(p){p.notas.push(Math.round(g.pts*peso));ps.push(p)}}
   passou=ultrapassou(antes,ps);const ids=ps.map(q=>q.id);disp.fila=disp.fila.filter(i=>!ids.includes(i)).concat(ids);juntos=[];guardar();if(o.quanto>=.8&&!varios)api('salvar',{nomes:ps.map(p=>p.nome)}).catch(()=>{});
   return{pts:Math.round(notas[0].pts*peso),texto:varios?peso<1?'Pararam no meio: vale '+Math.round(peso*100)+'% da nota':m.nome:ps.length<2?`${ps[0].nome} está em ${lugar(ps[0].id)}º, com ${pontos(soma(ps[0]))}`:lista(ps.map(p=>p.nome))+' ganharam '+pontos(Math.round(notas[0].pts*peso))+' cada',rank:tabela(),placas,frase}},
- vozes:n=>{vozes=n},
+ vozes:n=>{vozes=n},caraDe:rosto1,corDaPessoa:corDe,
  // microfones que vao ser usados agora, quando nao e so o principal
  emUso:()=>noJunto?micsPC?.length>1?junto.map(p=>p.mic):null:valendo!=null||duelo?vezMics(daVez()):soloCel&&ligado(soloCel)?[ligado(soloCel).mic]:null,
  // cantando sozinho, da para usar um celular sem mexer no microfone principal

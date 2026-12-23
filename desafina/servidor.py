@@ -81,7 +81,8 @@ class App:
         self.sessao = self.tocando = self.ultima = self.processo = self.fazendo = None
         self.acabou = self.viu_janela = False
         self.ajustando = False
-        self.celulares, self.hub, self.convite = [], None, None
+        self.celulares, self.hub, self.convite, self.trava_hub = [], None, None, asyncio.Lock()
+        self.quem_batalha, self.vez_dita = [], {}
         self.medidas, self.medidas_antes, self.aparelhos, self.wifi = {}, {}, {}, ""
         (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
@@ -665,7 +666,12 @@ class App:
                 o = json.loads(ln)
             except ValueError:
                 continue
+            if o["k"] in ("rato", "falando"):
+                await self.mandar(o)
+                continue
             if o["k"] == "pronto":
+                if self.convite != o["convite"]:
+                    await self.mandar(dict(k="convite"))      # mudou de rede: o QR da tela inicial tambem muda
                 self.convite, self.wifi = o["convite"], o.get("wifi") or ""
                 self.anotar(f"celular: porta {o['porta']}, enderecos {o['ips']}")
                 self.contar_gente()
@@ -713,7 +719,9 @@ class App:
         if d.get("tirar"):
             self.pedir_hub(dict(k="tirar", id=str(d["tirar"])))
             return web.json_response({})
-        await self.ligar_hub()
+        async with self.trava_hub:
+            if not (d.get("ver") and self.convite and self.hub and self.hub.returncode is None):
+                await self.ligar_hub()
         for _ in range(100):
             if self.convite:
                 break
@@ -725,7 +733,7 @@ class App:
         if "#1.." in self.convite:
             return erro("Este PC não está em nenhuma rede. Ligue no mesmo Wi-Fi do celular, ou no cabo do roteador.")
         import segno
-        q = segno.make(self.convite, error="m")
+        q = segno.make(self.convite, error="l", boost_error=False)       # tela nao suja nem amassa: melhor quadradinhos maiores
         return web.json_response(dict(svg=q.svg_inline(border=2, dark="#070b14", light="#ffffff", omitsize=True), url=self.convite,
                                       wifi=self.wifi))
 
