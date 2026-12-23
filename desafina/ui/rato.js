@@ -25,14 +25,14 @@ const largar=s=>{if(s.mira){s.mira.classList.remove('mirado');s.mira=null}};
 const tirar=id=>{const s=setas.get(id);if(!s)return;largar(s);s.el.remove();setas.delete(id);if(!setas.size&&camada.matches(':popover-open'))camada.hidePopover()};
 const porNaFrente=()=>{const n=document.querySelectorAll('dialog[open]').length;if(n==janelas&&camada.matches(':popover-open'))return;janelas=n;if(camada.matches(':popover-open'))camada.hidePopover();camada.showPopover()};
 const pegar=id=>{let s=setas.get(id);const c=(estado()?.celulares||[]).find(c=>c.id==id);if(!c)return null;const k=[c.nome,c.av,c.cor].join();
- if(!s){s={el:document.createElement('div'),x:innerWidth/2,y:innerHeight/2,tx:innerWidth/2,ty:innerHeight/2,n:-1,k:'',mira:null,olhou:0};s.el.className='seta';s.el.style.transform=`translate(${s.x}px,${s.y}px)`;camada.append(s.el);setas.set(id,s)}
+ if(!s){s={el:document.createElement('div'),x:innerWidth/2,y:innerHeight/2,tx:innerWidth/2,ty:innerHeight/2,id,n:-1,k:'',mira:null,olhou:0};s.el.className='seta';s.el.style.transform=`translate(${s.x}px,${s.y}px)`;camada.append(s.el);setas.set(id,s)}
  if(s.k!=k){s.k=k;s.cor=corDe(c);s.el.style.setProperty('--c',s.cor);s.el.innerHTML=`<svg viewBox="0 0 28 32" aria-hidden="true"><path d="M3 2.500 24.500 18 14.600 19.400 9.300 28.500z"/></svg><span>${rosto(c)}<b>${txt(c.nome)}</b></span>`}
  s.visto=performance.now();if(!rodando){rodando=true;requestAnimationFrame(quadro)}return s};
 const quadro=h=>{for(const[id,s]of setas){if(h-s.visto>6000){tirar(id);continue}const f=calmo?1:.5;s.x+=(s.tx-s.x)*f;s.y+=(s.ty-s.y)*f;s.el.style.transform=`translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px)`;
   if(h-s.olhou>70){s.olhou=h;const m=alvo(s.tx,s.ty);if(m!=s.mira||m&&!m.classList.contains('mirado')){largar(s);if(m){s.mira=m;m.style.setProperty('--mira',s.cor);m.classList.add('mirado')}}avisarCampo(id,s);(document.elementFromPoint(s.tx,s.ty)||document.body).dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:s.tx,clientY:s.ty}))}}
  if(setas.size){porNaFrente();requestAnimationFrame(quadro)}else rodando=false};
 const clicar=s=>{const x=s.tx,y=s.ty;s.x=x;s.y=y;const o=document.createElement('i');o.className='toque';o.style.cssText=`left:${x}px;top:${y}px;--c:${s.cor}`;camada.append(o);setTimeout(()=>o.remove(),500);s.el.classList.remove('bate');void s.el.offsetWidth;s.el.classList.add('bate');
- const e=alvo(x,y)||document.elementFromPoint(x,y);if(!e)return;const p={bubbles:true,cancelable:true,clientX:x,clientY:y,button:0};
+ const e=alvo(x,y)||document.elementFromPoint(x,y);if(!e)return;window.Desafina.disputa.clicouDe(s.id);const p={bubbles:true,cancelable:true,clientX:x,clientY:y,button:0};
  e.dispatchEvent(new PointerEvent('pointerdown',p));e.dispatchEvent(new PointerEvent('pointerup',p));
  if(e.matches('input[type=range]')){const b=e.getBoundingClientRect(),q=Math.max(0,Math.min(1,(x-b.left)/b.width)),a=+(e.min||0),z=+(e.max||100);e.value=a+(z-a)*q;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return}
  // a lista do sistema so abre com clique de verdade: aqui cada clique passa para a proxima opcao

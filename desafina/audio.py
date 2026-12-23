@@ -290,12 +290,13 @@ class Junta:
         self.fila = np.zeros(self.TAM, np.float32)
         self.entrou = 0                     # so o microfone escreve
         self.leu = None                     # so a caixa escreve; posicao quebrada
-        self.rede, self.teto, self.cresce = rede, *((0.06, 0.004) if rede else (0.015, 0.001))
-        self.margem = self.taxa * min(self.teto, margem or (0.01 if rede else 0.0015))      # o que ja se aprendeu deste microfone
+        self.rede, self.teto, self.cresce = rede, *((0.015, 0.0015) if rede else (0.015, 0.001))
+        self.margem = self.taxa * min(self.teto, margem or (0.006 if rede else 0.0015))      # o que ja se aprendeu deste microfone
         self.calma = 0
         self.excesso, self.pulos, self.menores = 0.0, 0, []
         self.sobras, self.passo = [], 1.0
         self.secou = 0
+        self.volta, self.k, self.fim = None, 0, 0      # rede: a falha que esta sendo disfarcada agora
 
     def guardar(self, m):
         i = self.entrou % self.TAM
@@ -311,10 +312,14 @@ class Junta:
             if entrou < anda + self.margem + 4:
                 return np.zeros(q, np.float32)
             self.leu = entrou - anda - self.margem
+        if self.volta is not None:
+            return self._cobrir(q)
         passo = self.razao * self.passo
         fim = self.leu + q * passo
         sobra = entrou - fim - 3
-        if sobra < 0 or sobra > self.taxa * 0.08:      # secou, ou acumulou por um soluco grande: recomeca suave
+        if sobra < 0 and self.rede:
+            return self._comecar_a_cobrir(q, passo)
+        if sobra < 0 or sobra > self.taxa * (0.04 if self.rede else 0.08):      # secou, ou acumulou por um soluco grande: recomeca suave
             self.secou += sobra < 0
             if sobra < 0:
                 self.margem, self.calma = min(self.margem + self.taxa * self.cresce, self.taxa * self.teto), 0
@@ -324,18 +329,58 @@ class Junta:
         self.sobras.append(sobra)
         if len(self.sobras) * anda > self.taxa * 0.4:
             self.calma += 1
-            if self.rede and self.calma >= 12:          # 5 s sem faltar som: arrisca um pouco menos de delay
-                self.margem, self.calma = max(self.margem - self.taxa * 0.001, self.taxa * 0.006), 0
+            if self.rede and self.calma >= 5:           # 2 s sem faltar som: arrisca um pouco menos de delay
+                self.margem, self.calma = max(self.margem - self.taxa * 0.001, self.taxa * 0.004), 0
             erro = self.excesso = (min(self.sobras) - self.margem) / self.taxa
             self.menores = self.menores[-3:] + [erro]
             # voz parada na fila ha mais de um segundo e delay a toa: esvazia de uma vez, em vez de levar meio minuto
-            if len(self.menores) == 4 and min(self.menores) > 0.006:
+            ult = self.menores[-2:] if self.rede else self.menores
+            if len(ult) == (2 if self.rede else 4) and min(ult) > (0.004 if self.rede else 0.006):
                 self.pulos += 1
                 de = fim - q * passo
-                return self._pular(de + min(self.menores) * self.taxa, de, q)
+                return self._pular(de + min(ult) * self.taxa, de, q)
             self.passo = 1 + float(np.clip(erro * 0.8, -0.003, 0.003))
             self.sobras = []
         return y
+
+    # --- o Wi-Fi solucou: em vez de guardar muito som de reserva (que vira delay), repete a ultima onda da voz por um instante
+    def _comecar_a_cobrir(self, q, passo):
+        fim = self.entrou - 3
+        n = max(0, min(q - 1, int((fim - self.leu) / passo)))
+        real = self._ler(self.leu, n, passo) if n else np.zeros(0, np.float32)
+        self.secou += 1
+        self.margem, self.calma = min(self.margem + self.taxa * self.cresce, self.taxa * self.teto), 0
+        x = self.fila[(np.arange(int(fim) - int(0.036 * self.taxa), int(fim))) % self.TAM]
+        j, menor = int(0.012 * self.taxa), int(0.0022 * self.taxa)
+        molde, dela = x[-j:], x[:-1]
+        c = np.correlate(dela, molde, "valid")[::-1]            # c[k]: parecido com ele mesmo k+1 amostras atras
+        e = np.sqrt(np.convolve(dela ** 2, np.ones(j), "valid")[::-1] + 1e-9)
+        k = menor + int((c[menor:] / e[menor:]).argmax()) + 1
+        onda = x[-k:].copy()
+        s = min(k // 4, 48)                                     # emenda a ponta com o comeco, para repetir sem estalo
+        onda[-s:] = onda[-s:] * np.linspace(1, 0, s, dtype=np.float32) + x[-k - s:-k] * np.linspace(0, 1, s, dtype=np.float32)
+        self.volta, self.k, self.fim = onda, 0, int(fim)
+        return np.concatenate([real, self._onda(q - n)]).astype(np.float32)
+
+    def _onda(self, n):
+        """Mais n amostras da onda repetida, sumindo em 45 ms (no ritmo da caixa: a diferenca nao se nota)."""
+        i = self.k + np.arange(n)
+        self.k += n
+        g = np.clip(1.15 - i / (0.045 * self.taxa / self.razao), 0, 1).astype(np.float32)
+        return self.volta[(i * self.razao).astype(int) % len(self.volta)] * g
+
+    def _cobrir(self, q):
+        y, anda = self._onda(q), q * self.razao
+        if self.entrou - 3 - self.fim < anda + 0.001 * self.taxa:
+            return y
+        # voltou: entra direto no som mais novo. O que chegou atrasado ja passou da hora
+        de = max(self.fim, self.entrou - 3 - anda - self.margem)
+        novo = self._ler(de, q, self.razao)
+        self.leu, self.volta, self.sobras, self.menores, self.passo = de + anda, None, [], [], 1.0
+        m = min(q, int(0.004 * self.taxa / self.razao))
+        r = np.ones(q, np.float32)
+        r[:m] = np.linspace(0, 1, m, dtype=np.float32)
+        return y * (1 - r) + novo * r
 
     def _pular(self, para, de, q, ate=None):
         """Troca de lugar na fila, passando de um ponto para o outro sem estalo. ate: onde o som acaba."""

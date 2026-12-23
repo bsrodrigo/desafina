@@ -83,7 +83,7 @@ class App:
         self.acabou = self.viu_janela = False
         self.ajustando = False
         self.celulares, self.hub, self.convite, self.trava_hub = [], None, None, asyncio.Lock()
-        self.quem_batalha, self.vez_dita, self.acertados = [], {}, set()
+        self.quem_batalha, self.vez_dita, self.acertados, self.avisou = [], {}, set(), {}
         self.medidas, self.medidas_antes, self.aparelhos, self.wifi = {}, {}, {}, ""
         (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
@@ -585,7 +585,7 @@ class App:
         mudou = [self.automatico(x) for x in quais]
         for m, x in zip(mics, quais):
             m["vol"] = self.vol_de(x)
-        self.acertados = set()
+        self.acertados, self.avisou = set(), {}
         if any(mudou):
             await self.mandar(self.estado())
         batalha = [int(x) for x in d.get("batalha") or []][:4]
@@ -673,12 +673,26 @@ class App:
                 self.cfg["manuais"].append(nome)
             self.por_volume(nome, v)
 
+    def ver_distancia(self, k, c):
+        """Celular longe da boca chega fraco, e aumentar o volume so traria a sala junto: avisa quem esta com ele."""
+        n = len(c.segundos)
+        if k >= len(self.quais) or not self.quais[k].startswith("Celular de ") or n < self.avisou.get(k, 0) + 4:
+            return
+        ult = list(c.segundos)[-4:]
+        self.avisou[k] = n
+        if sum(canta for _, canta in ult) >= 2 and max(p for p, _ in ult) * self.mic_de(self.quais[k])["ganho"] < 0.16:
+            self.avisou[k] = n + 14             # nao fica repetindo
+            for x in self.celulares:
+                if x["mic"] == self.quais[k]:
+                    self.pedir_hub(dict(k="recado", id=x["id"], o=dict(k="perto")))
+
     def primeiro_ajuste(self):
         """Uma vez por musica, com os primeiros segundos de canto: agora se sabe quao forte cada um chega de verdade."""
         s, mudou = self.sessao, False
         if not s:
             return
         for k, c in enumerate(s.cantores):
+            self.ver_distancia(k, c)
             if k in self.acertados or k >= len(self.quais):
                 continue
             v = [p for p, canta in list(c.segundos) if canta]

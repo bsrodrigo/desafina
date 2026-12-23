@@ -63,7 +63,7 @@ class Som:
 
 class Fio:
     """O som de um celular, vindo do processo que fala com ele. Tem a cara de um InputStream."""
-    latency = 0.06          # chute de quem ainda nao foi medido: o celular e o Wi-Fi
+    latency = 0.04          # chute de quem ainda nao foi medido: o celular e o Wi-Fi
 
     def __init__(self, porta, celular, ouvir, tipo):
         self.id, self.ouvir, self.tipo, self.ligado = celular["id"].encode("ascii"), ouvir, tipo, False
