@@ -55,8 +55,10 @@ class Cantor:
 
 
 class Sessao:
-    def __init__(self, pasta, mics, saida, volumes, avisar, registrar=lambda texto: None, pc=None, folga=1, placa=PLACA):
-        """mics: um dict(entrada, modo, ganho, vol) por pessoa cantando. vol muda ao vivo, com self.vols."""
+    def __init__(self, pasta, mics, saida, volumes, avisar, registrar=lambda texto: None, pc=None, folga=1, placa=PLACA, batalha=None):
+        """mics: um dict(entrada, modo, ganho, vol) por pessoa cantando. vol muda ao vivo, com self.vols.
+
+        batalha: o microfone de cada pessoa. A musica e repartida entre elas, e cada uma pontua so na sua vez."""
         self.pasta, self.avisar, self.placa, self.pc = pasta, avisar, placa, pc
         self.volumes = volumes            # dict vivo: mic, musica, guia (0 a 1)
         self.vols = [m.get("vol", volumes["mic"]) for m in mics]
@@ -81,6 +83,9 @@ class Sessao:
         self.painel, self.tocou, sons = vistas(self.mem, r["total"], len(mics))
         self.cantores = [Cantor(curva, mel["notas"], linhas, s, v) for s, v in zip(sons, r["voltas"])]
         self.volta = r["voltas"][0]
+        self.batalha, self.escala = batalha, []
+        if batalha:
+            self.escala = self.cantores[0].pontuador.repartir(len(batalha))
         self.atraso_saida = max(0.0, self.volta - r["saida"]) if len(mics) < 2 else r["saida"] + 0.004
         self.fio = threading.Thread(target=self._analisar, daemon=True)
         self.fio.start()
@@ -134,8 +139,11 @@ class Sessao:
                     pos_antes, parado = self.pos, time.monotonic()
                 elif not self.pausado and self.pos < self.n and time.monotonic() - parado > 3:
                     raise audio.ErroDeSom("O som parou. O microfone ou a caixa foi desconectado?")
-                self.avisar(dict(k="t", t=round(self.tempo, 3), pausado=self.pausado, estoura=any(c.estoura for c in cs),
-                                 c=[self._agora(c, v) for c, v in zip(cs, pontos)]))
+                agora = dict(k="t", t=round(self.tempo, 3), pausado=self.pausado, estoura=any(c.estoura for c in cs),
+                             c=[self._agora(c, v) for c, v in zip(cs, pontos)])
+                if self.batalha:
+                    agora["b"] = self._batalha(cs[0].ultimo)
+                self.avisar(agora)
                 acabou = self.pos >= self.n and not self.pausado
                 if self.encerrar or acabou:
                     for i, chave in enumerate(self.chaves):
@@ -152,6 +160,16 @@ class Sessao:
             self.fechar(esperar=False)
             texto = str(e) if isinstance(e, audio.ErroDeSom) else f"Deu um erro no som: {e}"
             self.avisar(dict(k="erro_som", erro=texto))
+
+    def _batalha(self, ate=None):
+        """De cada pessoa: [pontos, perdidos por cantar na vez do outro]. Quem divide o microfone nao tem como invadir."""
+        saida = []
+        for i, m in enumerate(self.batalha):
+            minhas = [x[:2] for x in self.escala if i in x[2]]
+            alheias = [x[:2] for x in self.escala if not any(self.batalha[q] == m for q in x[2])]
+            nota, perdeu = self.cantores[m].pontuador.batalha(minhas, alheias, ate)
+            saida.append([round(max(0.0, nota - perdeu), 2), round(perdeu)])
+        return saida
 
     def _agora(self, c, pontos):
         """O que a tela precisa saber de um cantor neste instante."""
@@ -173,6 +191,8 @@ class Sessao:
             pts, quanto = ps[0].parcial(ate)
         o = dict(k="fim", pts=pts, versos=ps[0].por_linha(1e9 if ate is None else ate), falhas=falhas, quanto=round(quanto, 3),
                  resumo=self.resumo, costuma=self.costuma)
+        if self.batalha:
+            o["batalha"] = self._batalha(ate)
         if len(ps) > 1:
             o["cada"] = [dict(pts=a, parte=round(b, 3)) for a, b in (p.individual(ate) for p in ps)]
         return o

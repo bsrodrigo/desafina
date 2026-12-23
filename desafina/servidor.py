@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from aiohttp import WSMsgType, web
 
 from . import ESCONDIDO, PYTHON, VERSAO
+from .afinacao import PASSO
 from .volume_pc import VolumePC
 from . import atualizar, audio, importar, motor
 
@@ -496,6 +497,9 @@ class App:
         quais = nomes or [self.nome_principal()]
         for m, x in zip(mics, quais):
             m["vol"] = self.vol_de(x)
+        batalha = [int(x) for x in d.get("batalha") or []][:4]
+        if any(not 0 <= x < len(mics) for x in batalha):
+            return erro("Não consegui dividir os microfones da batalha. Volte e tente de novo.")
         async with self.trava:
             await self.calar()
             await self.fechar_sessao()
@@ -505,7 +509,8 @@ class App:
                 laco.call_soon_threadsafe(self.do_motor, i, o)
 
             def abrir():
-                return motor.Sessao(p, mics, self.cfg["saida"], self.cfg["volumes"], avisar, self.anotar, self.pc, self.cfg["folga"])
+                return motor.Sessao(p, mics, self.cfg["saida"], self.cfg["volumes"], avisar, self.anotar, self.pc, self.cfg["folga"],
+                                     batalha=batalha)
             self.ultima = None
             self.cfg["volumes"]["guia"] = 0.0
             try:
@@ -518,7 +523,8 @@ class App:
             self.vezes[i] = self.vezes.get(i, 0) + 1
             self.gravar("vezes.json", self.vezes)
             return web.json_response(dict(modo=self.sessao.modo["modo"], volta=round(self.sessao.volta * 1000, 1),
-                                          medido=self.sessao.medido))
+                                          medido=self.sessao.medido,
+                                          escala=[[a * PASSO, b * PASSO, q] for a, b, q in self.sessao.escala]))
 
     def mic_de(self, nome):
         """O que ja se sabe de um microfone: o ajuste de delay e a calibracao."""
@@ -798,7 +804,7 @@ class App:
         d = await req.json()
         if len(json.dumps(d)) > 500_000:
             return erro("Disputa grande demais.")
-        self.gravar("disputa.json", dict(disp=d.get("disp"), salvos=d.get("salvos"), junto=d.get("junto"), roda=d.get("roda")))
+        self.gravar("disputa.json", dict(disp=d.get("disp"), salvos=d.get("salvos"), junto=d.get("junto"), roda=d.get("roda"), bat=d.get("bat")))
         self.contar_gente()
         return web.json_response({})
 
@@ -878,17 +884,19 @@ class App:
             await self.calar()
             if nomes and not self.sessao and not self.ajustando:
                 ganhos = [self.mic_de(n)["ganho"] for n in nomes]
-                self.escuta = e = await no_som(lambda: audio.Escuta(self.sd, nomes, ganhos))
-                asyncio.ensure_future(self.mostrar_vozes(e))
+                unicos = dict(zip(nomes, ganhos))          # duas pessoas podem dividir o mesmo microfone
+                self.escuta = e = await no_som(lambda: audio.Escuta(self.sd, list(unicos), list(unicos.values())))
+                asyncio.ensure_future(self.mostrar_vozes(e, [list(unicos).index(n) for n in nomes]))
         return web.json_response({})
 
-    async def mostrar_vozes(self, e):
+    async def mostrar_vozes(self, e, quais):
         parado = False
         while self.escuta is e:
             if not self.ws:                 # fecharam a janela
                 await self.calar()
                 return
             n = e.niveis()
+            n = [n[k] for k in quais]
             if any(n) or not parado:
                 await self.mandar(dict(k="vozes", n=n))
             parado = not any(n)

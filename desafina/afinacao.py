@@ -401,6 +401,54 @@ class Pontuador:
         parte = soma / passou
         return round(self._nota(self.cred[vale], self.cantou[vale], soma) * min(1.0, parte / 0.15)), parte
 
+    VEZ = 250         # 5 s de melodia: menos que isso troca rapido demais para acompanhar
+
+    def repartir(self, n):
+        """Batalha: divide a musica entre n pessoas, verso a verso. Lista de (inicio, fim, quem canta), em passos.
+
+        Cada um canta sozinho uma vez e depois todos juntos, ate o fim, que e sempre junto. A vez vai para quem ainda
+        cantou menos, para ninguem ficar com a musica toda.
+        """
+        vezes, a = [], 0
+        for _, b in self.frases():
+            if self.tem[a:b].sum() >= self.VEZ:
+                vezes.append([a, b])
+                a = b
+        if a < len(self.ref):
+            if vezes and self.tem[a:].sum() < self.VEZ / 2:
+                vezes[-1][1] = len(self.ref)
+            else:
+                vezes.append([a, len(self.ref)])
+        todos, feito, saida = list(range(n)), [0] * n, []
+        for k, (a, b) in enumerate(vezes):
+            quem = todos
+            if k % (n + 1) < n and (k < len(vezes) - 1 or not k):
+                antes = saida[-1][2] if saida else []
+                quem = [min(todos, key=lambda i: (feito[i], [i] == antes, i))]
+                feito[quem[0]] += int(self.tem[a:b].sum())
+            saida.append((a, b, quem))
+        return saida
+
+    def batalha(self, minhas, alheias, t=None):
+        """Nota (com decimais) so das vezes da pessoa, e quantos pontos perdeu cantando na vez dos outros.
+
+        Ficar calado na propria vez ja conta zero ali. A vez alheia so conta como invadida se a pessoa cantou uma boa
+        parte dela: entrar um pouco antes ou sair um pouco depois nao custa nada.
+        """
+        n = len(self.ref) if t is None else min(len(self.ref), max(0, int(t / PASSO)))
+        meu = np.zeros(len(self.ref), bool)
+        for a, b in minhas:
+            meu[a:b] = True
+        meu &= self.tem
+        total = max(1, int(meu.sum()))
+        meu[n:] = False
+        invadiu = 0
+        for a, b in alheias:
+            tem = self.tem[a:min(b, n)]
+            if tem.sum() >= 50 and (self.cantou[a:min(b, n)] & tem).sum() > 0.4 * tem.sum():
+                invadiu += int((self.cantou[a:min(b, n)] & tem).sum())
+        return self._nota(self.cred[meu], self.cantou[meu], total), min(50.0, 60.0 * invadiu / total)
+
     def por_linha(self, ate=1e9):
         """Nota de cada verso com melodia suficiente: lista de [texto, nota]."""
         saida = []
