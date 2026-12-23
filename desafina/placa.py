@@ -121,7 +121,7 @@ class Tocador:
             raise audio.ErroDeSom(f"Não consegui ligar o microfone {m['entrada']}. ({e})")
         self.streams.append(s)
         self.juntas[k] = junta
-        ms = g["tempos"].get(str(self.modo.get("folga"))) if g and ritmo == g["ritmo"] else None
+        ms = audio.tempo_na_folga(g, self.modo.get("folga", 1)) if g and ritmo == g["ritmo"] else None
         return ms / 1000 if ms else float(s.latency) + latencia_saida + 0.008
 
     def abrir(self, sd, ent, sai, guardado, folga):
@@ -139,8 +139,8 @@ class Tocador:
                     except Exception as e:
                         self.avisos.append(f"separado {taxa} folga {f}: {e}")
                         continue
-                    if novo and modo["ritmo"] == novo["ritmo"] and str(f) in novo["tempos"]:
-                        modo["ms"] = novo["tempos"][str(f)]
+                    if novo and modo["ritmo"] == novo["ritmo"] :
+                        modo["ms"] = audio.tempo_na_folga(novo, f)
                     elif guardado and not novo and guardado["modo"] == "WASAPI exclusivo" and f < 2:   # medida antiga
                         modo["ms"] = guardado["ms"] + (modo["bloco"] - guardado["bloco"]) * 1050 / taxa + 2.5
                     return ss, modo

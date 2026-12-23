@@ -18,7 +18,9 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Na pesquisa, toque em várias músicas pra pôr na fila sem sair dela, e desça pra ver mais.",
+NOVIDADES = ["Menos delay em todos os microfones: o som usa o menor tempo que o seu PC aguenta.",
+             "Meça o delay de todos os microfones de uma vez, em Som.",
+             "Na pesquisa, toque em várias músicas pra pôr na fila sem sair dela, e desça pra ver mais.",
              "O Desafina guarda as suas pesquisas recentes.",
              "O delay de cada microfone é medido com mais precisão, e a voz não fica mais presa no começo da música.",
              "No Cantar junto, cada microfone tem o seu volume, que dá pra mudar cantando.",

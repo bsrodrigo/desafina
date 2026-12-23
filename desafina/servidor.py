@@ -43,9 +43,13 @@ class App:
         self.musicas, self.modelos = dados / "musicas", dados / "modelo"
         self.musicas.mkdir(parents=True, exist_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=1, mics={}, vozes={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
+        if lido and "auto" not in lido:             # quem usava o do meio passa para o automatico, que comeca no menor delay
+            self.cfg["auto"] = self.cfg["folga"] == 1
+            if self.cfg["auto"]:
+                self.cfg["folga"] = 0
         if not lido:                 # primeira vez que abre: nao ha novidade para contar
             self.cfg["visto"] = VERSAO
             self.salvar_cfg()
@@ -520,7 +524,7 @@ class App:
         """O que ja foi feito neste microfone: delay medido (ms) e volume calibrado."""
         m = self.mic_de(nome)
         g = m["modo"] or {}
-        return dict(ms=(g.get("tempos") or {}).get(str(self.cfg["folga"]), g.get("ms")), calibrado=m["ganho"] != 1.0)
+        return dict(ms=audio.tempo_na_folga(g, self.cfg["folga"]) if g.get("tempos") else g.get("ms"), calibrado=m["ganho"] != 1.0)
 
     def nome_principal(self):
         return " ".join((self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada") or "").split())
@@ -587,14 +591,24 @@ class App:
             if o["k"] == "fim":
                 self.ultima = dict(id=i, pts=o["pts"], cada=o.get("cada")) if o["quanto"] >= 0.8 else None
                 self.anotar(f"cantou {i}: nota {o['pts']}, {o['quanto']:.0%} da musica. {o.get('resumo')}")
+                self.rever_folga(o["falhas"])
         asyncio.ensure_future(self.mandar(o))
+
+    def rever_folga(self, falhas):
+        """No automatico: comeca no menor delay. Se o som engasgou, a proxima musica ganha um pouco de folga."""
+        if self.cfg["auto"] and self.cfg["folga"] == 0 and falhas > 3:
+            self.cfg["folga"] = 1
+            self.salvar_cfg()
+            self.anotar(f"o som falhou {falhas} vezes no menor delay: a proxima musica vai com mais folga")
 
     async def fechar_sessao(self):
         s, self.sessao, self.tocando = self.sessao, None, None
         self.cantando.unlink(missing_ok=True)
         if s:
+            falhas = s.falhas if s.painel is not None else 0
             await no_som(s.fechar)
             self.anotar(f"parou no meio: {s.resumo}")
+            self.rever_folga(falhas)
 
     async def parar(self, req):
         await self.fechar_sessao()
@@ -682,7 +696,7 @@ class App:
         return web.json_response(dict(entradas=a["entradas"], saidas=a["saidas"], ajustes=ajustes,
                                       entrada=self.cfg["entrada"] if self.cfg["entrada"] in a["entradas"] else ent,
                                       saida=self.cfg["saida"] if self.cfg["saida"] in a["saidas"] else sai,
-                                      modo=self.cfg["modo"], folga=self.cfg["folga"], ganho_mic=self.cfg["ganho_mic"]))
+                                      modo=self.cfg["modo"], folga="auto" if self.cfg["auto"] else self.cfg["folga"], ganho_mic=self.cfg["ganho_mic"]))
 
     async def escolher_som(self, req):
         d = await req.json()
@@ -691,8 +705,10 @@ class App:
                 if k == "entrada" and not audio.nome_igual(self.cfg[k], str(d[k])):
                     self.escolher_mic(str(d[k]))
                 self.cfg[k] = str(d[k])
-        if d.get("folga") in (0, 1, 2):
-            self.cfg["folga"] = d["folga"]
+        if d.get("folga") in ("0", "1", "2"):
+            self.cfg["folga"], self.cfg["auto"] = int(d["folga"]), False
+        elif d.get("folga") == "auto":
+            self.cfg["folga"], self.cfg["auto"] = 0, True
         self.pc.nome = self.cfg["saida"]
         self.salvar_cfg()
         await self.mandar(self.estado())
@@ -779,11 +795,23 @@ class App:
         await self.calar()
         laco = asyncio.get_running_loop()
 
+        def sondar(alto):
+            pedido = json.dumps(dict(entrada=nome or self.cfg["entrada"], saida=self.cfg["saida"], alto=alto))
+            try:
+                r = subprocess.run([PYTHON, "-m", "desafina.sonda", pedido], cwd=str(Path(__file__).parents[1]), capture_output=True,
+                                   text=True, encoding="utf-8", errors="replace", timeout=40, creationflags=ESCONDIDO,
+                                   env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                return json.loads(r.stdout.strip().splitlines()[-1])
+            except subprocess.TimeoutExpired:
+                return dict(motivo="travou")
+            except (OSError, ValueError, IndexError):
+                return dict(motivo="nao abriu")
+
         def fazer():
             audio.prioridade_alta()
             ent, sai = audio.resolver(self.sd, nome or self.cfg["entrada"], self.cfg["saida"])
             return audio.ajustar_separado(self.sd, ent, sai, lambda p, m: laco.call_soon_threadsafe(
-                lambda: asyncio.ensure_future(self.mandar(dict(k="ajuste", p=p)))), self.anotar, self.pc.fator)
+                lambda: asyncio.ensure_future(self.mandar(dict(k="ajuste", p=p)))), self.anotar, self.pc.fator, sondar)
         try:
             melhor = await no_som(fazer)
         except audio.ErroDeSom as e:

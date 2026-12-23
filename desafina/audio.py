@@ -367,6 +367,20 @@ def nome_igual(a, b):
     return " ".join((a or "").split()) == " ".join((b or "").split())
 
 
+def tempo_na_folga(guardado, folga):
+    """Delay medido com esta folga; se ela nao foi medida, a conta a partir da normal."""
+    return guardado["tempos"].get(str(folga)) or guardado["ms"] + (-10.5, 0, 4)[folga]
+
+
+def achar_direto(sd, entrada):
+    """O mesmo microfone, visto direto pelo driver (WDM-KS). None se nao houver."""
+    def apelido(n):
+        return " ".join(n[n.find("(") + 1:n.rfind(")")].split()).lower() if "(" in n else " ".join(n.split()).lower()
+    api, meu = achar_api(sd, "WDM-KS"), apelido(sd.query_devices(entrada)["name"])
+    return next((d for d in (api or {}).get("devices", []) if sd.query_devices(d)["max_input_channels"]
+                 and apelido(sd.query_devices(d)["name"]) == meu), None)
+
+
 def _ws(sd, exclusivo):
     return sd.WasapiSettings(exclusive=True) if exclusivo else sd.WasapiSettings(auto_convert=True)
 
@@ -385,19 +399,22 @@ def abrir_mic(sd, entrada, ritmos, taxa):
     """Liga um microfone no primeiro ritmo que ele aceitar. Devolve (stream, fila, ritmo)."""
     erro = None
     for ritmo in ritmos:
-        for canais in dict.fromkeys([min(2, sd.query_devices(entrada)["max_input_channels"]), 1]):
+        quem = achar_direto(sd, entrada) if ritmo.get("direto") else entrada
+        if quem is None:
+            continue
+        for canais in dict.fromkeys([min(2, sd.query_devices(quem)["max_input_channels"]), 1]):
             junta = Junta(ritmo["taxa"], taxa, ritmo.get("margem"))
 
             def ouvir(ent, q, t, status, junta=junta):
                 junta.guardar(para_float(ent))
             try:
-                return _ligar(sd.InputStream, device=entrada, samplerate=ritmo["taxa"], channels=canais, callback=ouvir,
+                return _ligar(sd.InputStream, device=quem, samplerate=ritmo["taxa"], channels=canais, callback=ouvir,
                               blocksize=ritmo.get("bloco", max(32, 128 * ritmo["taxa"] // 48000)) if ritmo["exclusivo"] else 0,
                               dtype="int16" if ritmo["exclusivo"] else "float32",
-                              extra_settings=_ws(sd, ritmo["exclusivo"])), junta, ritmo
+                              extra_settings=None if ritmo.get("direto") else _ws(sd, ritmo["exclusivo"])), junta, ritmo
             except Exception as e:
                 erro = e
-    raise erro
+    raise erro or ErroDeSom("Esse microfone não abriu.")
 
 
 def abrir_separado(sd, base, folga, ritmos, fabrica, usar_junta):
@@ -451,12 +468,12 @@ def medir_separado(sd, base, folga, ritmos, alto, segundos=7):
     volume, j = float(np.abs(est["grav"]).max()), guarda["junta"]
     como = dict(cliques=[round(x) for x in r], fila=round((j.margem / j.taxa + j.excesso) * 1000, 1), secou=j.secou,
                 pulos=j.pulos, aparelho=[round(float(x.latency) * 1000, 1) for x in ss], margem=round(j.margem / j.taxa, 4))
-    if len(r) < 3 or np.percentile(r, 75) - np.percentile(r, 25) > 4:
+    if len(r) < 3 or np.percentile(r, 75) - np.percentile(r, 25) > 8:
         return None, volume, modo, como
     return float(np.median(r)), volume, modo, como
 
 
-def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
+def ajustar_separado(sd, entrada, saida, avisar, registrar, fator, sondar=None):
     """Acha o jeito mais rapido de abrir este microfone e mede o delay de cada folga."""
     registrar(f"microfone {sd.query_devices(entrada)['name']} | saida {sd.query_devices(saida)['name']}")
     alto, pico, erros, bons = max(0.1, fator("WASAPI exclusivo")), 0.0, [], []
@@ -483,8 +500,8 @@ def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
             margens.append(como["margem"])
         return ms
     for k, ritmo in enumerate(ritmos):
-        if ritmo["exclusivo"] and any(x["exclusivo"] for _, x in bons):
-            continue              # um ritmo rapido ja serviu
+        if any(x["exclusivo"] for _, x in bons):
+            continue              # um ritmo rapido ja serviu, e o normal e sempre mais lento
         ms = medir(1, ritmo, k)
         if ms is not None:
             bons.append((ms, ritmo))
@@ -504,8 +521,15 @@ def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
             novo = medir(1, x, len(ritmos) + k)
             if novo is not None and novo < ms - 3:
                 ms, ritmo = novo, x
+    if ms > LENTO and sondar:
+        r = sondar(alto)
+        registrar(f"direto no driver: {r}")
+        if r.get("ms") and r["ms"] < ms - 8:
+            ms, ritmo, margens = r["ms"], r["ritmo"], [r["como"]["margem"]]
     ritmo = dict(ritmo, margem=float(np.median(margens)))
     tempos = {"1": ms}
+    if ritmo.get("direto"):             # neste modo, medir de novo aqui poderia derrubar o app: vale a conta
+        return dict(base, modo="WASAPI exclusivo", bloco=FOLGAS[1]["bloco"], ritmo=ritmo, ms=ms, tempos=tempos, falhas=0)
     for k, folga in enumerate((0, 2)):
         x = medir(folga, ritmo, passos - 2 + k)
         if x is not None:
