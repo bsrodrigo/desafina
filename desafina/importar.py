@@ -41,9 +41,30 @@ class Falha(Exception):
     """Erro com texto pronto para mostrar."""
 
 
+def _ceder(cantando, agora=[False]):
+    """Com alguem cantando, a importacao fica com um quarto do processador: o som nao pode engasgar."""
+    if cantando == agora[0] or os.name != "nt":
+        return
+    agora[0] = cantando
+    try:
+        import ctypes
+        k, dele, tudo = ctypes.windll.kernel32, ctypes.c_size_t(), ctypes.c_size_t()
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        eu = ctypes.c_void_p(k.GetCurrentProcess())
+        if not k.GetProcessAffinityMask(eu, ctypes.byref(dele), ctypes.byref(tudo)):
+            return
+        bits = [i for i in range(64) if tudo.value >> i & 1]
+        usa = bits[-max(1, len(bits) // 4):] if cantando else bits
+        k.SetProcessAffinityMask(eu, ctypes.c_size_t(sum(1 << i for i in usa)))
+    except Exception:
+        pass
+
+
 def avisar(passo, p, texto=None):
     print(json.dumps(dict(passo=passo, p=round(float(p), 3), texto=texto)), flush=True)
-    if os.environ.get("DESAFINA_CANTANDO") and os.path.exists(os.environ["DESAFINA_CANTANDO"]):
+    cantando = bool(os.environ.get("DESAFINA_CANTANDO") and os.path.exists(os.environ["DESAFINA_CANTANDO"]))
+    _ceder(cantando)
+    if cantando:
         time.sleep(0.3)         # tem gente cantando: deixa a placa de video livre para a tela
 
 
@@ -80,13 +101,38 @@ def _baixar_youtube(url, pasta):
     return arq, info
 
 
-def procurar(texto, quantos=20):
-    """Pesquisa no YouTube, sem chave e sem abrir o site. So devolve o que da para preparar aqui."""
-    import yt_dlp
-    op = dict(quiet=True, no_warnings=True, noprogress=True, skip_download=True, extract_flat=True, logtostderr=True,
-              socket_timeout=12)
-    with yt_dlp.YoutubeDL(op) as y:
-        achados = (y.extract_info(f"ytsearch{quantos}:{texto}", download=False) or {}).get("entries") or []
+class Pesquisa:
+    """Pesquisa no YouTube, sem chave e sem abrir o site. Vai dando os resultados aos poucos, conforme a tela desce."""
+
+    def __init__(self, texto):
+        self.texto, self.achados, self.vistos, self.acabou = texto, None, set(), False
+        self.trava = threading.Lock()
+
+    def mais(self, quantos=20):
+        with self.trava:
+            if self.achados is None:
+                import yt_dlp
+                y = yt_dlp.YoutubeDL(dict(quiet=True, no_warnings=True, noprogress=True, logtostderr=True, socket_timeout=12))
+                self.achados = iter((y.extract_info(f"ytsearchall:{self.texto}", download=False, process=False) or {}).get("entries") or [])
+            lista, olhou = [], 0
+            try:
+                while len(lista) < quantos and olhou < quantos * 4:
+                    v = next(self.achados, None)
+                    if v is None:
+                        self.acabou = True
+                        break
+                    olhou += 1
+                    lista += [x for x in servem([v]) if x["v"] not in self.vistos]
+                    self.vistos.update(x["v"] for x in lista)
+            except Exception:
+                self.achados = None         # a internet caiu no meio: a proxima vez comeca de novo e pula os ja vistos
+                if not lista:
+                    raise
+            return lista
+
+
+def servem(achados):
+    """So o que da para preparar aqui."""
     lista = []
     for v in achados:
         dur, titulo = v.get("duration"), v.get("title") or ""

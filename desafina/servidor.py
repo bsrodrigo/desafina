@@ -54,6 +54,7 @@ class App:
         self.escuta = None
         self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
         self.notas = self.ler("pontuacoes.json", {})
+        self.pesquisa, self.pesquisas = None, self.ler("pesquisas.json", [])
         self.vezes = self.ler("vezes.json", None)          # quantas vezes cada musica foi cantada
         if self.vezes is None:
             try:
@@ -99,7 +100,7 @@ class App:
             if (p / "info.json").exists():
                 info = json.loads((p / "info.json").read_text(encoding="utf-8"))
                 rk = self.ranking(p.name)
-                lista.append(dict(id=p.name, nome=info["nome"], artista=info["artista"], duracao=info["duracao"],
+                lista.append(dict(id=p.name, v=(info.get("url") or "")[-11:], nome=info["nome"], artista=info["artista"], duracao=info["duracao"],
                                   tem_letra=info["tem_letra"], rascunho=info.get("rascunho", False), previa=info.get("previa", False), capa=(p / "capa").exists(), criada=info["criada"], vezes=self.vezes.get(p.name, 0),
                                   recorde=rk[0] if rk else None))
         # as mais cantadas primeiro; antes delas, as que chegaram hoje e ninguem cantou ainda
@@ -197,9 +198,18 @@ class App:
                 pass
         self.mexeu.set()
 
+    def video_de(self, i):
+        """O video do YouTube de onde veio a musica, para a pesquisa saber o que ja esta aqui."""
+        for nome in ("info.json", "pedido.json"):
+            try:
+                return (json.loads((self.musicas / i / nome).read_text(encoding="utf-8")).get("url") or "")[-11:]
+            except OSError:
+                pass
+        return ""
+
     def por_na_fila(self, i, titulo):
         """Musica nova passa na frente das que ja dao para cantar e so estao sendo melhoradas."""
-        self.andamento[i] = dict(id=i, titulo=titulo, passo=0, p=0)
+        self.andamento[i] = dict(id=i, titulo=titulo, passo=0, p=0, v=self.video_de(i))
         if i not in self.ordem:
             k = len(self.ordem) if self.pronta(i) else next((k for k, x in enumerate(self.ordem) if self.pronta(x)), len(self.ordem))
             self.ordem.insert(k, i)
@@ -330,21 +340,36 @@ class App:
         for m in self.musicas.glob("*/info.json"):
             if json.loads(m.read_text(encoding="utf-8")).get("url") == url:
                 return web.json_response(dict(id=m.parent.name, ja=True))
+        for i, a in self.andamento.items():
+            if a["v"] == url[-11:] and not a.get("erro"):
+                return web.json_response(dict(id=i))        # ja esta na fila
         return await self.musica_nova(" ".join(str(d.get("titulo") or "").split())[:200] or url.removeprefix("https://www."), url=url)
 
     async def buscar(self, req):
-        q = " ".join(str((await req.json()).get("q") or "").split())[:120]
+        d = await req.json()
+        q = " ".join(str(d.get("q") or "").split())[:120]
         if not q:
             return erro("Escreva o nome da música.")
+        if not d.get("mais") or not self.pesquisa or self.pesquisa.texto != q:
+            self.pesquisa = importar.Pesquisa(q)
+        pesquisa = self.pesquisa
         try:
-            lista = await asyncio.wait_for(asyncio.to_thread(importar.procurar, q), 30)
+            lista = await asyncio.wait_for(asyncio.to_thread(pesquisa.mais), 30)
         except Exception as e:
             self.anotar(f"busca falhou: {str(e)[:300]}")
             return erro("Não consegui pesquisar no YouTube agora. Confira a internet, ou cole o link do vídeo.")
-        tenho = {json.loads(m.read_text(encoding="utf-8")).get("url"): m.parent.name for m in self.musicas.glob("*/info.json")}
-        for v in lista:
-            v["ja"] = tenho.get(f"https://www.youtube.com/watch?v={v['v']}")
-        return web.json_response(dict(lista=lista))
+        if not d.get("mais") and lista:
+            self.pesquisas = [q, *(x for x in self.pesquisas if x.casefold() != q.casefold())][:40]
+            self.gravar("pesquisas.json", self.pesquisas)
+        return web.json_response(dict(lista=lista, fim=pesquisa.acabou, historico=self.pesquisas))
+
+    async def historico(self, req):
+        """As pesquisas ja feitas. No POST, apaga uma ou todas."""
+        if req.method == "POST":
+            q = (await req.json()).get("apagar")
+            self.pesquisas = [x for x in self.pesquisas if q and x != q]
+            self.gravar("pesquisas.json", self.pesquisas)
+        return web.json_response(self.pesquisas)
 
     async def arquivo(self, req):
         parte = await (await req.multipart()).next()
@@ -874,7 +899,8 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/som", r("som"))
     web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
-    for n in ("sair", "disputa", "importar", "buscar", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+    web_app.router.add_get("/api/historico", r("historico"))
+    for n in ("sair", "disputa", "importar", "buscar", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))
