@@ -2,6 +2,7 @@
 
 Precisa do makensis e do pip. O Python vem de github.com/astral-sh/python-build-standalone (install_only_stripped, x86_64 windows).
 """
+import ast
 import re
 import shutil
 import subprocess
@@ -22,12 +23,27 @@ def pip(*a):
                     "--python-version", "3.13", *a], check=True)
 
 
+def conferir(codigo, sp, lib):
+    """Tudo o que o programa importa tem de estar no instalador."""
+    tem = {re.split(r"[.]", x.name)[0] for pasta in (sp, lib) for x in pasta.iterdir()} | set(sys.stdlib_module_names)
+    falta = set()
+    for f in codigo.rglob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            nomes = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and not n.level else []
+            falta |= {x.split(".")[0] for x in nomes if x} - tem - {"desafina"}
+    if falta:
+        sys.exit(f"Faltam no instalador: {', '.join(sorted(falta))}")
+
+
 def main():
     python, obra = Path(sys.argv[1]), Path(sys.argv[2])
     pac, app = obra / "pac", obra / "app"
-    if not pac.exists():
+    lista = pac / "lista.txt"                       # mudou a lista de pacotes, baixa tudo de novo
+    if not lista.exists() or lista.read_text() != str(PACOTES):
+        shutil.rmtree(pac, ignore_errors=True)
         pip("-d", str(pac), *PACOTES)
         pip("--no-deps", "-d", str(pac), "swift-f0")
+        lista.write_text(str(PACOTES))
     shutil.rmtree(app, ignore_errors=True)
     app.mkdir(parents=True)
     with tarfile.open(python) as t:
@@ -52,6 +68,7 @@ def main():
         for t in list((sp / pasta).rglob("tests")):
             shutil.rmtree(t, ignore_errors=True)
     shutil.copytree(RAIZ / "desafina", app / "desafina", ignore=shutil.ignore_patterns("__pycache__"))
+    conferir(app / "desafina", sp, py / "Lib")
     versao = re.search(r'VERSAO = "([^"]+)"', (RAIZ / "desafina/__init__.py").read_text(encoding="utf-8"))[1]
     saida = obra / "Desafina-Instalador.exe"
     tam = sum(f.stat().st_size for f in app.rglob("*") if f.is_file()) // 1024
