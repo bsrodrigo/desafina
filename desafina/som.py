@@ -90,7 +90,7 @@ class Fio:
             try:
                 d = self.s.recv(4096)
             except (TimeoutError, ConnectionResetError):
-                continue
+                continue                    # no Windows, o segundo so quer dizer que o outro lado ainda nao abriu
             except OSError:
                 return
             n, x = struct.unpack_from("<I", d)[0], np.frombuffer(d, "<i2", offset=4)
@@ -107,12 +107,17 @@ class Fio:
         self.ouvir(x, len(x), None, None)
 
     def stop(self):
-        self.ligado = False
+        if self.ligado:
+            self.ligado = False
+            try:
+                self.s.sendto(b"-" + self.id, self.porta)       # para de mandar: a porta vai fechar
+            except OSError:
+                pass
 
     abort = stop
 
     def close(self):
-        self.ligado = False
+        self.stop()
         try:
             self.s.close()
         except OSError:

@@ -262,7 +262,7 @@ class Casa(asyncio.DatagramProtocol):
         self.contexto.set_options(SSL.OP_NO_QUERY_MTU)
         self.rede = self.dentro = None
         self.por_apelido, self.caminhos, self.lugares, self.ouvintes = {}, {}, {}, {}
-        self.filas = {}
+        self.filas, self.medidas = {}, {}       # medidas: pacotes que chegaram, que foram para o som, e o pico
 
     def connection_made(self, rede):
         self.rede = rede
@@ -346,8 +346,12 @@ class Casa(asyncio.DatagramProtocol):
         self.dizer(dict(k="celulares", lista=lista))
 
     async def vigiar(self):
+        vez = 0
         while True:
             await asyncio.sleep(0.5)
+            vez += 1
+            if vez % 4 == 0 and self.medidas:
+                self.dizer(dict(k="medidas", m={i: [a, b, round(p, 3)] for i, (a, b, p) in self.medidas.items()}))
             agora = time.monotonic()
             for c in list(self.por_apelido.values()):
                 if agora - c.visto > 8:
@@ -356,8 +360,12 @@ class Casa(asyncio.DatagramProtocol):
 
     # --- para quem toca o som, dentro do PC
     def espalhar(self, i, d):
+        m = self.medidas.setdefault(i, [0, 0, 0.0])
+        m[0] += 1
+        m[2] = max(m[2], max(map(abs, struct.unpack_from("<8h", d, 4)), default=0) / 32768 if len(d) >= 20 else 0.0)
         for (quem, de) in self.ouvintes:
             if quem == i:
+                m[1] += 1
                 self.dentro.sendto(d, de)
 
 
@@ -369,7 +377,11 @@ class Dentro(asyncio.DatagramProtocol):
         self.casa.dentro = t
 
     def datagram_received(self, d, de):
-        self.casa.ouvintes[(d.decode("ascii", "replace"), de)] = time.monotonic()
+        quem = d.decode("ascii", "replace")
+        if quem.startswith("-"):            # esta fechando
+            self.casa.ouvintes.pop((quem[1:], de), None)
+        else:
+            self.casa.ouvintes[(quem, de)] = time.monotonic()
 
     def error_received(self, e):
         pass
@@ -435,7 +447,11 @@ def main():
     if sys.platform == "win32":     # o relogio do Windows anda de 15 em 15 ms se ninguem pedir melhor
         import ctypes
         ctypes.windll.winmm.timeBeginPeriod(1)
-    asyncio.run(rodar(Path(sys.argv[1])))
+    # o laco padrao do Windows (Python ate 3.13.5) para de ouvir para sempre se manda um pacote a quem ja fechou a porta,
+    # e aqui isso e normal: cada musica abre e fecha a sua. O laco com select nao tem esse defeito
+    laco = asyncio.SelectorEventLoop()
+    asyncio.set_event_loop(laco)
+    laco.run_until_complete(rodar(Path(sys.argv[1])))
 
 
 if __name__ == "__main__":

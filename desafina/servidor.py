@@ -79,6 +79,7 @@ class App:
         self.acabou = self.viu_janela = False
         self.ajustando = False
         self.celulares, self.hub, self.convite = [], None, None
+        self.medidas, self.medidas_antes = {}, {}
         (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
         self.de_fato = None         # o microfone que toca quando o escolhido nao existe, ou ninguem escolheu ainda
@@ -512,6 +513,7 @@ class App:
             except audio.ErroDeSom as e:
                 return erro(str(e))
             self.tocando, self.quais = i, [" ".join(x.split()) for x in quais]
+            self.medidas_antes = self.medidas
             self.cantando.touch()
             self.vezes[i] = self.vezes.get(i, 0) + 1
             self.gravar("vezes.json", self.vezes)
@@ -560,6 +562,9 @@ class App:
             if o["k"] == "pronto":
                 self.convite = o["convite"]
                 self.anotar(f"celular: porta {o['porta']}, enderecos {o['ips']}")
+            elif o["k"] == "medidas":
+                self.medidas = o["m"]
+                continue
             elif o["k"] == "celulares":
                 self.mudou_celulares(o["lista"])
             await self.mandar(self.estado())
@@ -672,6 +677,7 @@ class App:
             if o["k"] == "fim":
                 self.ultima = dict(id=i, pts=o["pts"], cada=o.get("cada")) if o["quanto"] >= 0.8 else None
                 self.anotar(f"cantou {i}: nota {o['pts']}, {o['quanto']:.0%} da musica. {o.get('resumo')}")
+                self.anotar_celulares()
                 self.rever_folga(o["falhas"])
         asyncio.ensure_future(self.mandar(o))
 
@@ -682,6 +688,13 @@ class App:
             self.salvar_cfg()
             self.anotar(f"o som falhou {falhas} vezes no menor delay: a proxima musica vai com mais folga")
 
+    def anotar_celulares(self):
+        """Ao fim da musica: o que chegou de cada celular e o que foi para o som."""
+        for c in self.celulares:
+            if c["mic"] in self.quais:
+                m, a = self.medidas.get(c["id"], [0, 0, 0]), self.medidas_antes.get(c["id"], [0, 0, 0])
+                self.anotar(f"{c['mic']}: chegaram {m[0] - a[0]} pacotes, foram para o som {m[1] - a[1]}, pico {m[2]}")
+
     async def fechar_sessao(self):
         s, self.sessao, self.tocando = self.sessao, None, None
         self.cantando.unlink(missing_ok=True)
@@ -689,6 +702,7 @@ class App:
             falhas = s.falhas if s.painel is not None else 0
             await no_som(s.fechar)
             self.anotar(f"parou no meio: {s.resumo}")
+            self.anotar_celulares()
             self.rever_folga(falhas)
 
     async def parar(self, req):
