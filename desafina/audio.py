@@ -296,6 +296,7 @@ class Junta:
         self.excesso, self.pulos, self.menores = 0.0, 0, []
         self.sobras, self.passo = [], 1.0
         self.secou = 0
+        self.caixa, self.lugar, self.guia, self.inventado, self.andou = None, None, None, False, 0      # ver eco.py
         self.volta, self.k, self.fim = None, 0, 0      # rede: a falha que esta sendo disfarcada agora
 
     def guardar(self, m):
@@ -306,7 +307,27 @@ class Junta:
         self.entrou += len(m)
 
     def tirar(self, q):
-        """O proximo bloco do microfone, ja no ritmo da caixa."""
+        """O proximo bloco do microfone, ja no ritmo da caixa. Em guia fica o que a caixa tocava, no mesmo ritmo dele."""
+        self.inventado = self.volta is not None
+        if self.caixa is not None and self.lugar is None and self.leu is not None:
+            self.lugar = self.caixa.tocou - self.leu / self.razao - 2 * q
+        y = self._tirar(q)
+        if self.lugar is None or y.ndim == 1:
+            self.guia = None
+            return y if y.ndim == 1 else y[0]
+        self.guia = y[1:]
+        # a referencia so pode usar o que ja tocou. Os relogios andam diferente: de vez em quando ela muda um bloco inteiro
+        falta = self.lugar + self.leu / self.razao - self.caixa.tocou
+        self.andou = 0
+        if falta > -2:
+            self.lugar -= q
+            self.andou = -1
+        elif falta < -2 * q - 0.02 * self.taxa / self.razao:
+            self.lugar += q
+            self.andou = 1
+        return y[0]
+
+    def _tirar(self, q):
         entrou, anda = self.entrou, q * self.razao
         if self.leu is None:
             if entrou < anda + self.margem + 4:
@@ -347,7 +368,8 @@ class Junta:
     def _comecar_a_cobrir(self, q, passo):
         fim = self.entrou - 3
         n = max(0, min(q - 1, int((fim - self.leu) / passo)))
-        real = self._ler(self.leu, n, passo) if n else np.zeros(0, np.float32)
+        tudo = self._ler(self.leu, q, passo, fim)
+        real = tudo[..., :n]
         self.secou += 1
         self.margem, self.calma = min(self.margem + self.taxa * self.cresce, self.taxa * self.teto), 0
         x = self.fila[(np.arange(int(fim) - int(0.036 * self.taxa), int(fim))) % self.TAM]
@@ -360,6 +382,10 @@ class Junta:
         s = min(k // 4, 48)                                     # emenda a ponta com o comeco, para repetir sem estalo
         onda[-s:] = onda[-s:] * np.linspace(1, 0, s, dtype=np.float32) + x[-k - s:-k] * np.linspace(0, 1, s, dtype=np.float32)
         self.volta, self.k, self.fim = onda, 0, int(fim)
+        self.inventado = True
+        if tudo.ndim > 1:
+            tudo[0, n:] = self._onda(q - n)
+            return tudo
         return np.concatenate([real, self._onda(q - n)]).astype(np.float32)
 
     def _onda(self, n):
@@ -376,6 +402,8 @@ class Junta:
         # voltou: entra direto no som mais novo. O que chegou atrasado ja passou da hora
         de = max(self.fim, self.entrou - 3 - anda - self.margem)
         novo = self._ler(de, q, self.razao)
+        if novo.ndim > 1:
+            y = np.vstack([y[None], novo[1:]])
         self.leu, self.volta, self.sobras, self.menores, self.passo = de + anda, None, [], [], 1.0
         m = min(q, int(0.004 * self.taxa / self.razao))
         r = np.ones(q, np.float32)
@@ -397,7 +425,10 @@ class Junta:
         i = np.floor(pos).astype(np.int64)
         f = (pos - i).astype(np.float32)
         a, b, c, d = (self.fila[(i + k) % self.TAM] for k in (-1, 0, 1, 2))
-        return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
+        y = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
+        if self.caixa is None or self.lugar is None:
+            return y
+        return np.vstack([y[None], self.caixa.ler(np.minimum(pos / self.razao + self.lugar, self.caixa.tocou - 3))])
 
 
 def base_separada(sd, entrada, saida, taxa):

@@ -198,6 +198,7 @@ class Microfone:
     A = (0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737)
     B = (0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278)
     FAIXAS = 26
+    CONFIA = 0.16       # -8 dB
     LACO = 0.5          # quanto do som pode dar a volta. Com o desvio de alguns Hz, 1 ja seria o apito
     CHAO = 0.07         # o que resta de uma faixa so com ruido; tirar tudo deixa a voz com som de agua
 
@@ -253,8 +254,17 @@ class Microfone:
         self.foco = Foco()
         self.apito, self.freio, self.apitos = Apito(f, self.mapa), 1.0, 0
         self.sala, self.mus = Sala(self.FAIXAS, q * (2 if self.reveza else 1) / taxa), np.zeros(self.FAIXAS)
-        self.faz = 0.0
+        self.faz, self.eco, self.eco_ganho = 0.0, None, 1.0
         self.cortado, self.pena, self.antes = False, np.zeros(self.FAIXAS), np.zeros(self.FAIXAS)
+
+    def apitando(self):
+        """Frequencias sob suspeita de apito agora, na conta do cancelador de eco. None se nenhuma."""
+        a = self.apito
+        em = (a.t >= 0) | (self.pena > 1.7)
+        if not em.any() or self.eco is None:
+            return None
+        k = np.minimum((np.arange(self.q + 1) * (len(self.freq) - 1) / self.q).round().astype(int), len(self.freq) - 1)
+        return (self.mapa[em][:, k] > 0.3).any(axis=0)
 
     def tocou(self, y, musica=None):
         """O bloco que acabou de sair na caixa, e a parte dele que e so musica."""
@@ -408,6 +418,9 @@ class Microfone:
         self.aberta = 1.0 if self.espera > 0 else 0.0
         # quanto a voz pode subir em cada faixa sem ficar dando a volta
         vaza = np.where(self.medida, self.vaza, 0.05)
+        if self.eco is not None:        # o eco que ja se apaga pode voltar se a mao mexer: so confia em parte disso
+            e = np.interp(np.arange(len(self.freq)) / (len(self.freq) - 1), np.arange(self.q + 1) / self.q, self.eco.quanto())
+            vaza = np.maximum(vaza, self.mapa @ e / self.soma * self.eco_ganho * self.CONFIA)
         seguro = self.LACO * min(1.0, 2 / self.juntos) / (np.sqrt(vaza * 4) * volume + 1e-9)
         ganho = self.volta @ (self.g * np.clip(seguro, 0.02, 1) * self.apito.g) * self.freio
         self.filtro = self._minimo_de_fase(np.maximum(ganho, 1e-3))

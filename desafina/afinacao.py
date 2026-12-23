@@ -294,6 +294,7 @@ class Pontuador:
     """Compara a voz ao vivo com a melodia. Cada 20 ms de melodia vale de 0 a 1."""
     FOLGA = 6         # aceita ate 120 ms adiantado ou atrasado
     CHUTE = 0.22      # quanto se acerta cantando qualquer coisa
+    DE_QUANTAS, MAIS = 10, 6      # combo: a cada 10 notas certas seguidas, 1 ponto a mais, ate 6 na musica
     CHEIO = 0.88      # acerto que ja vale 100 (consoantes e respiros nao contam)
 
     def __init__(self, ref, lista_notas, linhas=()):
@@ -307,7 +308,8 @@ class Pontuador:
         self.notas = lista_notas
         self.linhas = list(linhas)
         self.prox = 0
-        self.combo = 0
+        self.combo, self.maior, self.bonus, self.calada = 0, 0, 0, 0
+        self.vezes = None           # batalha: so as notas da propria vez contam para o combo
         self.oitava, self.firme = 0.0, False
         self.saltos = collections.deque(maxlen=100)     # 2 s de voz
 
@@ -355,23 +357,38 @@ class Pontuador:
             a, b, _ = self.notas[self.prox]
             q = slice(int(a / PASSO), max(int(a / PASSO) + 1, int(b / PASSO)))
             bom = bool(self.cred[q].mean() > 0.5)
-            self.combo = self.combo + 1 if bom else 0
             saida.append([self.prox, 1 if bom else 0 if self.cantou[q].mean() > 0.2 else -1])
+            if self.vezes is None or any(x <= q.start < y for x, y in self.vezes):
+                self._combo(saida[-1][1])
             self.prox += 1
         return saida
+
+    def _combo(self, como):
+        """Errar quebra. Pular uma nota so (um respiro) nao soma nem quebra; pular duas seguidas quebra."""
+        self.calada = self.calada + 1 if como < 0 else 0
+        if como > 0:
+            self.combo += 1
+            self.maior = max(self.maior, self.combo)
+            if self.combo % self.DE_QUANTAS == 0:
+                self.bonus = min(self.MAIS, self.bonus + 1)
+        elif como == 0 or self.calada > 1:
+            self.combo = 0
+
+    def _com_bonus(self, pts):
+        return min(100, pts + self.bonus) if pts > 0 else pts
 
     def _nota(self, cred, cantou, total):
         return float(np.clip((cred.sum() - self.CHUTE * cantou.sum()) / ((self.CHEIO - self.CHUTE) * total), 0, 1) * 100)
 
     def pontos(self, t=None):
         n = len(self.ref) if t is None else min(len(self.ref), max(0, int(t / PASSO)))
-        return round(self._nota(self.cred[:n], self.cantou[:n], self.total))
+        return self._com_bonus(round(self._nota(self.cred[:n], self.cantou[:n], self.total)))
 
     def parcial(self, t):
         """Parou no meio: nota so do que ja passou, e quanto da melodia foi cantado (0 a 1)."""
         n = min(len(self.ref), max(0, int(t / PASSO)))
         passou = int(self.tem[:n].sum())
-        return round(self._nota(self.cred[:n], self.cantou[:n], max(1, passou))), passou / self.total
+        return self._com_bonus(round(self._nota(self.cred[:n], self.cantou[:n], max(1, passou)))), passou / self.total
 
     def frases(self):
         """Trechos (em passos) que contam como uma vez de cantar: os versos; sem letra, as pausas da melodia."""
@@ -399,7 +416,7 @@ class Pontuador:
         if not soma:
             return 0, 0.0
         parte = soma / passou
-        return round(self._nota(self.cred[vale], self.cantou[vale], soma) * min(1.0, parte / 0.15)), parte
+        return self._com_bonus(round(self._nota(self.cred[vale], self.cantou[vale], soma) * min(1.0, parte / 0.15))), parte
 
     VEZ = 250         # 5 s de melodia: menos que isso troca rapido demais para acompanhar
 
@@ -447,7 +464,7 @@ class Pontuador:
             tem = self.tem[a:min(b, n)]
             if tem.sum() >= 50 and (self.cantou[a:min(b, n)] & tem).sum() > 0.4 * tem.sum():
                 invadiu += int((self.cantou[a:min(b, n)] & tem).sum())
-        return self._nota(self.cred[meu], self.cantou[meu], total), min(50.0, 60.0 * invadiu / total)
+        return self._com_bonus(self._nota(self.cred[meu], self.cantou[meu], total)), min(50.0, 60.0 * invadiu / total)
 
     def por_linha(self, ate=1e9):
         """Nota de cada verso com melodia suficiente: lista de [texto, nota]."""

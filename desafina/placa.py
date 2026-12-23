@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ESCONDIDO, PYTHON, audio, microfone, som
+from . import ESCONDIDO, PYTHON, audio, eco, microfone, som
 
 RAIZ = Path(__file__).parents[1]
 # posicoes do painel: quem escreve as seis primeiras e o programa; as outras, a placa
@@ -183,10 +183,10 @@ class Tocador:
         ganho, manda_antes, fim_antes, sorte = 0.0, None, 0.0, np.random.default_rng(0)
         painel[POS] = painel[FALHAS] = painel[ATRASOS] = painel[PIOR] = 0
         self.filtros, vizinhos, relogio = None, microfone.Vizinhos(len(mics)), time.perf_counter
-        partilha = microfone.Partilha(len(mics))
+        partilha, caixa, ecos = microfone.Partilha(len(mics)), eco.Caixa(), None
 
         def cb(sai, q, t, status, ent=None):
-            nonlocal ganho, manda_antes, fim_antes, presenca
+            nonlocal ganho, manda_antes, fim_antes, presenca, ecos
             inicio = relogio()
             fs = self.filtros
             if fs is None or fs[0].q != q:
@@ -202,7 +202,24 @@ class Tocador:
             canta = bool(hora[min(int(p * 50 / taxa), len(hora) - 1)])
             crus = [audio.para_float(ent)] if ent is not None else [
                 j.tirar(q) if j else np.zeros(q, np.float32) for j in self.juntas]
-            saem = [f.processar(m * x["ganho"], 4.0 * v ** 2, real, canta) for f, x, m, v in zip(fs, mics, crus, vols)]
+            if ecos is None or ecos[0].q != q:
+                ecos = [eco.Eco(taxa, q) for _ in mics]
+                for f, x, m in zip(fs, ecos, mics):
+                    f.eco, f.eco_ganho = x, m["ganho"] ** 2
+            if ent is not None:
+                limpos = [ecos[0].tirar(crus[0], caixa.ler(np.arange(caixa.tocou - q, caixa.tocou) - 2.0))]
+            else:
+                limpos = []
+                for f, j, m, x in zip(fs, self.juntas, crus, ecos):
+                    if j is None or getattr(j, "guia", None) is None:
+                        if j is not None and hasattr(j, "caixa"):
+                            j.caixa = caixa
+                        limpos.append(m)
+                        continue
+                    limpos.append(x.tirar(m, j.guia, j.inventado, f.apitando()))
+                    if j.andou:
+                        x.andar(j.andou)
+            saem = [f.processar(m * x["ganho"], 4.0 * v ** 2, real, canta) for f, x, m, v in zip(fs, mics, limpos, vols)]
             y = saem[0]
             if len(fs) > 1:
                 antes, agora = partilha.dividir([f.forca * f.porta ** 2 * (v > 0.02) for f, v in zip(fs, vols)], q / taxa)
@@ -232,6 +249,7 @@ class Tocador:
             so_musica = musica * limite.rampa * real
             for f in fs:
                 f.tocou(junto * real, so_musica)
+            caixa.guardar(junto * real, so_musica)
             if alvo:
                 k = len(tocou) - p
                 tocou[p:p + q] = so_musica[:k]

@@ -50,7 +50,7 @@ class App:
         for a in dados.glob("pacote-*.tmp"):
             a.unlink(missing_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, manuais=[], chega={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, manuais=[], chega={}, calmas=0, paciencia=2, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
         if lido and "auto" not in lido:             # quem usava o do meio passa para o automatico, que comeca no menor delay
@@ -915,13 +915,25 @@ class App:
                 self.ultima = dict(id=i, pts=o["pts"], cada=o.get("cada")) if o["quanto"] >= 0.8 else None
                 self.anotar(f"cantou {i}: nota {o['pts']}, {o['quanto']:.0%} da musica. {o.get('resumo')}")
                 self.anotar_celulares(o.get("costuma") or [])
-                self.rever_folga(o["falhas"])
+                self.rever_folga(o["falhas"], o["quanto"] >= 0.5)
         asyncio.ensure_future(self.mandar(o))
 
-    def rever_folga(self, falhas):
-        """No automatico: comeca no menor delay. Se o som engasgou, a proxima musica ganha um pouco de folga."""
+    def rever_folga(self, falhas, inteira=False):
+        """No automatico: comeca no menor delay. Se o som engasgou, a proxima musica ganha um pouco de folga.
+
+        Um engasgo pode ter sido so o Windows ocupado naquela hora: depois de algumas musicas sem falha, tenta o menor delay de
+        novo. Se engasgar outra vez, espera o dobro para tentar."""
+        if self.cfg["auto"] and self.cfg["folga"] == 1:
+            if falhas:
+                self.cfg["calmas"] = 0
+            elif inteira:
+                self.cfg["calmas"] += 1
+                if self.cfg["calmas"] >= self.cfg["paciencia"]:
+                    self.cfg["folga"], self.cfg["calmas"] = 0, 0
+                    self.anotar("som sem falhas faz tempo: a proxima musica volta ao menor delay")
+            self.salvar_cfg()
         if self.cfg["auto"] and self.cfg["folga"] == 0 and falhas > 3:
-            self.cfg["folga"] = 1
+            self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 1, 0, min(64, self.cfg["paciencia"] * 2)
             self.salvar_cfg()
             self.anotar(f"o som falhou {falhas} vezes no menor delay: a proxima musica vai com mais folga")
 
@@ -935,7 +947,10 @@ class App:
                 k, g = self.quais.index(c["mic"]), self.mic_de(c["mic"])["ganho"]
                 x = costuma[k] if k < len(costuma) else None
                 if x and x > 0.01 and not self.cfg["mics"].get(c["mic"], {}).get("fixo"):
-                    novo = round(float(max(1.5, min(10.0, 0.5 / x))), 2)
+                    novo = max(1.5, min(10.0, 0.5 / x))
+                    if self.cfg["mics"].get(c["mic"], {}).get("ganho"):       # uma musica cantada de longe nao pode dar um salto
+                        novo = max(g / 1.5, min(g * 1.5, novo))
+                    novo = round(float(novo), 2)
                     self.guardar_mic(c["mic"], ganho=novo)
                     self.anotar(f"{c['mic']}: costuma chegar em {x:.3f}, ganho de {g} para {novo}")
                 m, a = self.medidas.get(c["id"], [0, 0, 0]), self.medidas_antes.get(c["id"], [0, 0, 0])

@@ -13,6 +13,7 @@ const laco=h=>{const dt=Math.min(.04,(h-antes)/1000);antes=h;const W=innerWidth,
 const solta=l=>{if(calmo)return;if(!cv){cv=document.createElement('canvas');cv.id='pedacinhos';cv.setAttribute('aria-hidden','true');document.body.append(cv);g=cv.getContext('2d')}p.push(...l);if(p.length>420)p.splice(0,p.length-420);if(!anda){anda=true;antes=performance.now();requestAnimationFrame(laco)}};
 const R=(a,b)=>a+Math.random()*(b-a);
 const confete=(cores=CORES)=>{const W=innerWidth,H=innerHeight;for(const lado of[0,1])solta(Array.from({length:75},()=>{const f=R(.55,1.25)*Math.min(1400,H*1.5),a=R(-1.45,-.85);return{x:lado?W+10:-10,y:H*.82,vx:Math.cos(a)*f*(lado?-1:1),vy:Math.sin(a)*f,g:1150,ar:.9,a:R(0,6),va:R(-9,9),l:R(14,34),e:R(7,12),c:cores[Math.floor(Math.random()*cores.length)],t:0,v:R(2.2,3.6)}}))};
+const rajada=(x,y,cor,n=34,f0=1)=>solta(Array.from({length:n},(_,i)=>{const a=R(0,6.283),f=R(240,760)*f0;return{x,y,vx:Math.cos(a)*f,vy:Math.sin(a)*f-120,g:620,ar:1.9,a,va:R(-8,8),l:R(12,30),e:R(5,9),c:[cor,'#fff','#ffd23f',cor][i%4],t:0,v:R(.7,1.4)}}));
 const estala=(x,y,cor)=>solta(Array.from({length:9},(_,i)=>{const a=i/9*6.283+R(-.3,.3),f=R(170,330);return{x,y,vx:Math.cos(a)*f,vy:Math.sin(a)*f-60,g:700,ar:2.4,a,va:R(-6,6),l:R(9,17),e:5.5,c:i%3?cor:'#fff',t:0,v:R(.32,.55)}}));
 addEventListener('click',e=>{const b=e.target.closest?.('.cheio,.modo,.mus,#avs button,.chip,#chips button');if(!b||b.disabled||!e.clientX)return;const s=getComputedStyle(b);estala(e.clientX,e.clientY,b.matches('.modo')?s.getPropertyValue('--m').trim():b.style.getPropertyValue('--c')||s.getPropertyValue('--sun').trim()||LARANJA)},true);
 // --- cortina de palco: um lado na cor de cada cantor
@@ -33,4 +34,4 @@ const chama=(html,antesNome,nome,cor)=>{if(calmo)return;document.querySelector('
 let ultima='';
 const entrar=s=>{const id=s?.id;if(!s||id==ultima)return;const primeira=!ultima;ultima=id;if(calmo||primeira||id=='cantar'||id=='podio'||id=='passa')return;const l=[...s.children].flatMap(x=>x.matches('.duas,.modos')?[...x.children]:[x]).filter(x=>!x.hidden).slice(0,9);l.forEach((x,i)=>x.animate([{opacity:0,transform:'translateY(34px) scale(.97)'},{opacity:1,transform:'none'}],{duration:460,delay:i*60,easing:'cubic-bezier(.2,.9,.25,1.15)',fill:'backwards'}))};
 const abertura=()=>window.abrirDesafina({festa:confete,tocar:p=>window.Desafina?.api('abertura',p).catch(()=>{})});
-return{abertura,fecha,abre,confete,estala,sorteio,chama,entrar,calmo}})();
+return{abertura,fecha,abre,confete,estala,rajada,sorteio,chama,entrar,calmo}})();

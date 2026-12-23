@@ -86,6 +86,8 @@ class Sessao:
         self.batalha, self.escala = batalha, []
         if batalha:
             self.escala = self.cantores[0].pontuador.repartir(len(batalha))
+            for m, c in enumerate(self.cantores):
+                c.pontuador.vezes = [x[:2] for x in self.escala if any(batalha[i] == m for i in x[2])]
         self.atraso_saida = max(0.0, self.volta - r["saida"]) if len(mics) < 2 else r["saida"] + 0.004
         self.fio = threading.Thread(target=self._analisar, daemon=True)
         self.fio.start()
@@ -175,7 +177,7 @@ class Sessao:
         """O que a tela precisa saber de um cantor neste instante."""
         p = c.pontuador
         fechadas = p.fechar_notas(c.ultimo)
-        o = dict(nivel=round(c.nivel, 3), v=pontos, notas=fechadas, combo=p.combo)
+        o = dict(nivel=round(c.nivel, 3), v=pontos, notas=fechadas, combo=p.combo, bonus=p.bonus)
         if len(self.cantores) < 2:
             return dict(o, pts=p.pontos(c.ultimo))
         pts, parte = p.individual(c.ultimo)
@@ -190,7 +192,7 @@ class Sessao:
         else:
             pts, quanto = ps[0].parcial(ate)
         o = dict(k="fim", pts=pts, versos=ps[0].por_linha(1e9 if ate is None else ate), falhas=falhas, quanto=round(quanto, 3),
-                 resumo=self.resumo, costuma=self.costuma)
+                 resumo=self.resumo, costuma=self.costuma, combos=[[p.maior, p.bonus] for p in ps])
         if self.batalha:
             o["batalha"] = self._batalha(ate)
         if len(ps) > 1:
