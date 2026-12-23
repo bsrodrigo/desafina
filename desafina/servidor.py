@@ -17,7 +17,7 @@ from aiohttp import WSMsgType, web
 from . import ESCONDIDO, PYTHON, VERSAO
 from .afinacao import PASSO
 from .volume_pc import VolumePC
-from . import atualizar, audio, importar, motor, placa
+from . import atualizar, audio, importar, motor, pacote, placa
 
 UI = Path(__file__).parent / "ui"
 AUDIO = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".aac", ".wma"}
@@ -46,6 +46,8 @@ class App:
         self.sd, self.dados = sd, dados
         self.musicas, self.modelos = dados / "musicas", dados / "modelo"
         self.musicas.mkdir(parents=True, exist_ok=True)
+        for a in dados.glob("pacote-*.tmp"):
+            a.unlink(missing_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
                         ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
@@ -393,6 +395,88 @@ class App:
             while pedaco := await parte.read_chunk(1 << 18):
                 f.write(pedaco)
         return await self.musica_nova(Path(nome).stem, envio=tmp, arquivo="original" + ext, nome_arquivo=nome)
+
+    def _pacote(self, etapa):
+        """Avisa a tela de quanto falta, no maximo 5 vezes por segundo, e para se a pessoa cancelar."""
+        laco, quando = asyncio.get_running_loop(), [0.0]
+        self.pacote_parou = False
+
+        def andar(feito, total):
+            if self.pacote_parou:
+                raise pacote.Parou
+            if time.monotonic() - quando[0] > 0.2 or feito >= total:
+                quando[0] = time.monotonic()
+                laco.call_soon_threadsafe(lambda: asyncio.ensure_future(self.mandar(dict(k="pacote", etapa=etapa, p=feito / max(1, total), mb=round(total / 2 ** 20)))))
+        return andar
+
+    async def parar_pacote(self, _):
+        self.pacote_parou = True
+        return web.json_response({})
+
+    async def exportar(self, req):
+        """Todas as musicas prontas num arquivo so, na pasta Downloads. As que ainda sao rascunho ficam de fora."""
+        d = await req.json()
+        if self.tocando:
+            return erro("Termine a música antes de exportar.")
+        if getattr(self, "pacote_ocupado", False):
+            return erro("Já tem uma exportação ou importação andando.")
+        ids = [m["id"] for m in self.estado()["musicas"] if (self.musicas / m["id"] / "voz.flac").exists() and m["id"] != self.fazendo]
+        if not ids:
+            return erro("Ainda não tem música pronta pra exportar.")
+        self.pacote_ocupado = True
+        try:
+            saida = await asyncio.to_thread(pacote.exportar, self.musicas, ids, self.notas if d.get("notas", True) else {}, self.vezes if d.get("notas", True) else {},
+                                            self.versao, pacote.downloads(), self._pacote("exportar"))
+        except pacote.Parou:
+            return web.json_response(dict(parou=True))
+        except OSError as e:
+            return erro(str(e) if "Falta" in str(e) else f"Não consegui gravar o arquivo: {e}")
+        finally:
+            self.pacote_ocupado = False
+        if os.name == "nt" and not os.environ.get("DESAFINA_SEM_JANELA"):
+            subprocess.Popen(f'explorer /select,"{saida}"')
+        return web.json_response(dict(arquivo=saida.name, pasta=saida.parent.name, musicas=len(ids), mb=round(saida.stat().st_size / 2 ** 20)))
+
+    async def trazer(self, req):
+        """Recebe um arquivo exportado em outro PC e poe aqui as musicas que faltam."""
+        if self.tocando:
+            return erro("Termine a música antes de importar.")
+        if getattr(self, "pacote_ocupado", False):
+            return erro("Já tem uma exportação ou importação andando.")
+        self.pacote_ocupado = True
+        tmp = self.dados / f"pacote-{secrets.token_hex(4)}.tmp"
+        try:
+            if shutil.disk_usage(self.dados).free < 2 * (req.content_length or 0) + 200 * 2 ** 20:
+                return erro("Falta espaço no PC pra importar esse arquivo.")
+            with open(tmp, "wb") as f:
+                async for pedaco in req.content.iter_chunked(1 << 20):
+                    await asyncio.to_thread(f.write, pedaco)
+            novas, mesmas, notas, vezes = await asyncio.to_thread(pacote.importar, tmp, self.musicas, self._pacote("importar"))
+        except pacote.Parou:
+            return web.json_response(dict(parou=True))
+        except (ValueError, OSError) as e:
+            return erro(str(e))
+        finally:
+            tmp.unlink(missing_ok=True)
+            self.pacote_ocupado = False
+        for i, l in notas.items():
+            melhor = {n["nome"].lower(): n for n in self.notas.get(i, [])}     # cada pessoa tem so a melhor nota
+            for n in l:
+                if n["pts"] > melhor.get(n["nome"].lower(), dict(pts=-1))["pts"]:
+                    melhor[n["nome"].lower()] = n
+            if melhor:
+                self.notas[i] = list(melhor.values())
+        for i, v in vezes.items():
+            self.vezes[i] = max(self.vezes.get(i, 0), v)
+        self.gravar("pontuacoes.json", self.notas)
+        self.gravar("vezes.json", self.vezes)
+        for i in novas:                         # veio de um Desafina mais antigo: melhora aqui, sem baixar de novo
+            info = json.loads((self.musicas / i / "info.json").read_text(encoding="utf-8"))
+            if info.get("versao", 1) < importar.VERSAO or info.get("previa"):
+                self.por_na_fila(i, info["nome"])
+        self.arrumar()
+        await self.mandar(self.estado())
+        return web.json_response(dict(novas=len(novas), mesmas=len(mesmas)))
 
     async def cancelar(self, req):
         i = (await req.json()).get("id")
@@ -1108,7 +1192,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
     web_app.router.add_get("/api/historico", r("historico"))
-    for n in ("sair", "disputa", "importar", "buscar", "celular", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "abertura", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+    for n in ("sair", "disputa", "importar", "buscar", "celular", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "abertura", "exportar", "parar_pacote", "trazer", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))
