@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Microfone do Desafina</title>
+<meta name="description" content="Seu celular vira microfone no karaokê Desafina.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#070b14">
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="/fontes/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/celular/estilo.css">
+<script type="module" src="/celular/app.js"></script>
+</head>
+<body>
+<canvas id="luz" aria-hidden="true"></canvas>
+
+<main id="entrar" hidden>
+ <h1>Quem vai cantar?</h1>
+ <form id="ficha">
+  <div id="cara" aria-hidden="true"></div>
+  <label for="nome">Seu nome</label>
+  <input id="nome" maxlength="18" autocomplete="given-name" autocapitalize="words" enterkeyhint="go" placeholder="Escreva seu nome">
+  <div id="avs" role="radiogroup" aria-label="Escolha o avatar"></div>
+  <button class="cheio" id="virar">Virar microfone</button>
+  <p id="porque">O celular vai pedir pra usar o microfone. Sua voz vai direto pro computador, pelo Wi-Fi, e não fica gravada aqui.</p>
+ </form>
+</main>
+
+<main id="palco" hidden>
+ <p id="estado" role="status"></p>
+ <div id="cantor"></div>
+ <h1 id="quem"></h1>
+ <p id="dica"></p>
+ <div class="acoes">
+  <button id="mudo">Silenciar</button>
+  <button id="trocar">Trocar nome ou avatar</button>
+ </div>
+</main>
+
+<main id="aviso" hidden>
+ <h1 id="atit"></h1>
+ <div id="atexto"></div>
+ <button class="cheio" id="abotao" hidden></button>
+</main>
+</body>
+</html>

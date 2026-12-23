@@ -283,13 +283,16 @@ class Junta:
     """
     TAM = 1 << 15
 
-    def __init__(self, taxa_mic, taxa_caixa, margem=None):
+    def __init__(self, taxa_mic, taxa_caixa, margem=None, rede=False):
+        """rede: o som vem de um celular, e o Wi-Fi entrega aos trancos: precisa de mais folga, que diminui se ficar calmo."""
         self.taxa = taxa_mic
         self.razao = taxa_mic / taxa_caixa          # ha microfone (camera, por exemplo) que so grava em 16 ou 32 kHz
         self.fila = np.zeros(self.TAM, np.float32)
         self.entrou = 0                     # so o microfone escreve
         self.leu = None                     # so a caixa escreve; posicao quebrada
-        self.margem = self.taxa * min(0.015, margem or 0.0015)      # o que ja se aprendeu deste microfone
+        self.rede, self.teto, self.cresce = rede, *((0.06, 0.004) if rede else (0.015, 0.001))
+        self.margem = self.taxa * min(self.teto, margem or (0.01 if rede else 0.0015))      # o que ja se aprendeu deste microfone
+        self.calma = 0
         self.excesso, self.pulos, self.menores = 0.0, 0, []
         self.sobras, self.passo = [], 1.0
         self.secou = 0
@@ -314,12 +317,15 @@ class Junta:
         if sobra < 0 or sobra > self.taxa * 0.08:      # secou, ou acumulou por um soluco grande: recomeca suave
             self.secou += sobra < 0
             if sobra < 0:
-                self.margem = min(self.margem + self.taxa * 0.001, self.taxa * 0.015)
+                self.margem, self.calma = min(self.margem + self.taxa * self.cresce, self.taxa * self.teto), 0
             return self._pular(entrou - anda - self.margem - 3, self.leu, q, entrou - 3)
         y = self._ler(self.leu, q, passo)
         self.leu = fim
         self.sobras.append(sobra)
         if len(self.sobras) * anda > self.taxa * 0.4:
+            self.calma += 1
+            if self.rede and self.calma >= 12:          # 5 s sem faltar som: arrisca um pouco menos de delay
+                self.margem, self.calma = max(self.margem - self.taxa * 0.001, self.taxa * 0.006), 0
             erro = self.excesso = (min(self.sobras) - self.margem) / self.taxa
             self.menores = self.menores[-3:] + [erro]
             # voz parada na fila ha mais de um segundo e delay a toa: esvazia de uma vez, em vez de levar meio minuto
@@ -367,6 +373,12 @@ def nome_igual(a, b):
     return " ".join((a or "").split()) == " ".join((b or "").split())
 
 
+def celular(sd, d):
+    """Este aparelho e um celular? (ver som.py)"""
+    f = getattr(sd, "da_rede", None)
+    return bool(f and f(d))
+
+
 def tempo_na_folga(guardado, folga):
     """Delay medido com esta folga; se ela nao foi medida, a conta a partir da normal."""
     return guardado["tempos"].get(str(folga)) or guardado["ms"] + (-10.5, 0, 4)[folga]
@@ -400,10 +412,11 @@ def abrir_mic(sd, entrada, ritmos, taxa):
     erro = None
     for ritmo in ritmos:
         quem = achar_direto(sd, entrada) if ritmo.get("direto") else entrada
+        rede = celular(sd, entrada)
         if quem is None:
             continue
         for canais in dict.fromkeys([min(2, sd.query_devices(quem)["max_input_channels"]), 1]):
-            junta = Junta(ritmo["taxa"], taxa, ritmo.get("margem"))
+            junta = Junta(ritmo["taxa"], taxa, ritmo.get("margem"), rede)
 
             def ouvir(ent, q, t, status, junta=junta):
                 junta.guardar(para_float(ent))
@@ -514,14 +527,15 @@ def ajustar_separado(sd, entrada, saida, avisar, registrar, fator, sondar=None):
         raise ErroDeSom("O Windows não deixou usar esse microfone com essa saída. Feche programas que usam o som "
                         f"ou escolha outra saída. ({erros[-1] if erros else 'sem detalhes'})")
     ms, ritmo = min(bons, key=lambda x: x[0])
-    if ms > LENTO and ritmo["exclusivo"]:         # microfone de camera costuma atrasar: tenta outros jeitos de pedir o som
+    rede = celular(sd, entrada)
+    if ms > LENTO and ritmo["exclusivo"] and not rede:         # microfone de camera costuma atrasar: tenta outros jeitos de pedir o som
         jeitos = [dict(ritmo, bloco=b) for b in (0, ritmo["taxa"] // 200, ritmo["taxa"] // 100)]
         passos += len(jeitos)
         for k, x in enumerate(jeitos):
             novo = medir(1, x, len(ritmos) + k)
             if novo is not None and novo < ms - 3:
                 ms, ritmo = novo, x
-    if ms > LENTO and sondar:
+    if ms > LENTO and sondar and not rede:
         r = sondar(alto)
         registrar(f"direto no driver: {r}")
         if r.get("ms") and r["ms"] < ms - 8:

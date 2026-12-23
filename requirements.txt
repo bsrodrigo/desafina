@@ -9,3 +9,8 @@ imageio-ffmpeg
 yt-dlp[default]
 deno
 swift-f0>=0.3
+cryptography
+pyOpenSSL
+google-crc32c
+pyee
+segno

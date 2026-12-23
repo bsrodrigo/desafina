@@ -10,7 +10,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     import sounddevice as sd
 
-    from . import audio
+    from . import audio, som
+    sd = som.embrulhar(sd)
     d = json.loads(sys.argv[1])
     audio._iniciar_com()
     audio.prioridade_alta()

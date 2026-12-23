@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ESCONDIDO, PYTHON, audio, microfone
+from . import ESCONDIDO, PYTHON, audio, microfone, som
 
 RAIZ = Path(__file__).parents[1]
 # posicoes do painel: quem escreve as seis primeiras e o programa; as outras, a placa
@@ -298,7 +298,7 @@ def main():
     saida, sys.stdout = sys.stdout, sys.stderr
     audio._iniciar_com()
     os.environ.setdefault("SD_ENABLE_ASIO", "1")
-    sd = importlib.import_module("sounddevice")
+    sd = som.embrulhar(importlib.import_module("sounddevice"))
     importlib.import_module("scipy.signal")       # ja deixa carregado
     audio.prioridade_alta()
     gc.disable()

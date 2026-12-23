@@ -37,6 +37,9 @@ def video_do_youtube(texto):
     return f"https://www.youtube.com/watch?v={v}" if v and re.fullmatch(r"[\w-]{11}", v) else None
 
 
+GANHO_CELULAR = 2.5         # o microfone do celular, sem os tratamentos dele, chega baixo
+
+
 class App:
     def __init__(self, sd, dados):
         self.sd, self.dados = sd, dados
@@ -75,6 +78,8 @@ class App:
         self.sessao = self.tocando = self.ultima = self.processo = self.fazendo = None
         self.acabou = self.viu_janela = False
         self.ajustando = False
+        self.celulares, self.hub, self.convite = [], None, None
+        (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
         self.de_fato = None         # o microfone que toca quando o escolhido nao existe, ou ninguem escolheu ainda
         self.trava = asyncio.Lock()
@@ -518,13 +523,89 @@ class App:
         if self.principal(nome):
             return dict(entrada=nome, modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])
         m = self.cfg["mics"].get(" ".join(nome.split()), {})
-        return dict(entrada=nome, modo=m.get("modo"), ganho=m.get("ganho", 1.0))
+        return dict(entrada=nome, modo=m.get("modo"), ganho=m.get("ganho", GANHO_CELULAR if nome.startswith("Celular de ") else 1.0))
 
     def ajuste_de(self, nome):
         """O que ja foi feito neste microfone: delay medido (ms) e volume calibrado."""
         m = self.mic_de(nome)
         g = m["modo"] or {}
         return dict(ms=audio.tempo_na_folga(g, self.cfg["folga"]) if g.get("tempos") else g.get("ms"), calibrado=m["ganho"] != 1.0)
+
+    # --- celular como microfone (celular.py)
+    async def ligar_hub(self):
+        """Liga o processo que conversa com os celulares e segue ligado ate o Desafina fechar."""
+        if self.hub and self.hub.returncode is None:
+            self.pedir_hub(dict(k="convite"))
+            return
+        self.convite = None
+        extra = {"creationflags": ESCONDIDO} if os.name == "nt" else {}
+        with open(self.dados / "celular.log", "ab") as registro:
+            self.hub = await asyncio.create_subprocess_exec(
+                PYTHON, "-m", "desafina.celular", str(self.dados), cwd=str(Path(__file__).parents[1]), stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=registro, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **extra)
+        self.fio_hub = asyncio.create_task(self.ouvir_hub(self.hub))
+
+    def pedir_hub(self, o):
+        try:
+            self.hub.stdin.write((json.dumps(o) + "\n").encode())
+        except (OSError, RuntimeError):
+            pass
+
+    async def ouvir_hub(self, hub):
+        async for ln in hub.stdout:
+            try:
+                o = json.loads(ln)
+            except ValueError:
+                continue
+            if o["k"] == "pronto":
+                self.convite = o["convite"]
+                self.anotar(f"celular: porta {o['porta']}, enderecos {o['ips']}")
+            elif o["k"] == "celulares":
+                self.mudou_celulares(o["lista"])
+            await self.mandar(self.estado())
+        if hub is self.hub:
+            self.celulares = []
+            await self.mandar(self.estado())
+
+    def mudou_celulares(self, lista):
+        antes, agora = ({c["id"]: c["mic"] for c in x} for x in (self.celulares, lista))
+        for i in agora.keys() - antes.keys():
+            self.anotar(f"celular entrou: {agora[i]}")
+        for i in antes.keys() - agora.keys():
+            self.anotar(f"celular saiu: {antes[i]}")
+        for i, velho in antes.items():          # trocou de nome: a medida e o volume vao junto
+            novo = agora.get(i, velho)
+            if novo != velho:
+                for onde in (self.cfg["mics"], self.cfg["vozes"]):
+                    if velho in onde:
+                        onde[novo] = onde.pop(velho)
+                if audio.nome_igual(self.cfg["entrada"], velho):
+                    self.cfg["entrada"] = novo
+                if velho in self.quais:
+                    self.quais[self.quais.index(velho)] = novo
+                self.salvar_cfg()
+        self.celulares = lista
+
+    async def celular(self, req):
+        """O QR para um celular entrar, ou tira um que ja entrou."""
+        d = await req.json()
+        if d.get("tirar"):
+            self.pedir_hub(dict(k="tirar", id=str(d["tirar"])))
+            return web.json_response({})
+        await self.ligar_hub()
+        for _ in range(100):
+            if self.convite:
+                break
+            if self.hub.returncode is not None:
+                return erro("Não consegui abrir a conexão com os celulares. O motivo está em dados/celular.log.")
+            await asyncio.sleep(0.1)
+        if not self.convite:
+            return erro("A conexão com os celulares demorou demais. Tente de novo.")
+        if "#1.." in self.convite:
+            return erro("Este PC não está em nenhuma rede. Ligue no mesmo Wi-Fi do celular, ou no cabo do roteador.")
+        import segno
+        q = segno.make(self.convite, error="m")
+        return web.json_response(dict(svg=q.svg_inline(border=2, dark="#070b14", light="#ffffff", omitsize=True), url=self.convite))
 
     def nome_principal(self):
         return " ".join((self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada") or "").split())
@@ -536,7 +617,7 @@ class App:
     def ajustes(self):
         """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
         pr = self.nome_principal()
-        return dict(principal=pr, vozes=self.cfg["vozes"], mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
+        return dict(principal=pr, vozes=self.cfg["vozes"], celulares=self.celulares, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
             "": dict(ms=None, calibrado=self.cfg["ganho_mic"] != 1.0), **{n: self.ajuste_de(n) for n in self.cfg["mics"]}})
 
     def guardar_mic(self, nome, **o):
@@ -901,6 +982,8 @@ def criar(sd, dados, codigo=""):
         quando = time.strftime("%d/%m %H:%M", time.localtime(int(codigo) / 1e9)) if codigo else ""
         app.versao = f"v{VERSAO} · {quando}"
         app.retomar()
+        if (dados / "celular.json").exists():     # ja usou celular aqui: quem ja leu o QR volta sozinho
+            await app.ligar_hub()
         asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
         asyncio.get_running_loop().run_in_executor(None, atualizar.limpar)
         ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic())]
@@ -909,6 +992,8 @@ def criar(sd, dados, codigo=""):
             t.cancel()
         if app.processo:
             app.processo.kill()
+        if app.hub and app.hub.returncode is None:
+            app.hub.kill()
         await app.calar()
         await app.fechar_sessao()
         await no_som(motor.PLACA.desligar)
@@ -928,7 +1013,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
     web_app.router.add_get("/api/historico", r("historico"))
-    for n in ("sair", "disputa", "importar", "buscar", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+    for n in ("sair", "disputa", "importar", "buscar", "celular", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))

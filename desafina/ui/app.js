@@ -17,7 +17,7 @@ let E={musicas:[],importando:[],nomes:[]},M=null,alvoPreparo=null,editando=null;
 const tela=()=>document.querySelector('section:not([hidden])').id;
 // aviso fixo no topo enquanto algum microfone em uso nao foi ajustado; so nao aparece na hora de cantar
 const nomeMic=n=>(n.match(/\(([^)]+)\)/)?.[1]||n).trim(),faltaEm=a=>[a.calibrado?'':'calibrar o volume',a.ms?'':'medir o delay'].filter(Boolean).join(' e ');
-const semAjuste=()=>E.mics?[...new Set(dis()?.emUso()||[E.principal||''])].map(n=>({n,a:E.mics[n]||{}})).filter(x=>faltaEm(x.a)):[];
+const semAjuste=()=>E.mics?[...new Set(dis()?.emUso()||[E.principal||''])].filter(n=>!E.celulares?.some(c=>c.mic==n)).map(n=>({n,a:E.mics[n]||{}})).filter(x=>faltaEm(x.a)):[];
 const barraMic=()=>{const l=semAjuste();$('falta').hidden=!l.length||tela()=='cantar';if($('falta').hidden)return;const x=l[0],um=l.length<2;
  $('ftexto').textContent=um?`O microfone ${nomeMic(x.n)} ainda não foi ajustado`.replace('  ',' '):`Faltam ajustar ${l.length} microfones`;$('fsub').textContent=um?'Falta '+faltaEm(x.a)+'.':l.map(y=>nomeMic(y.n)+': '+faltaEm(y.a)).join('. ')+'.';$('fabre').hidden=tela()=='som';$('fabre').onclick=()=>abrirSom(x.n)};
 // antes de comecar a cantar: avisa e deixa escolher

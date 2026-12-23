@@ -61,12 +61,14 @@ def ja_aberto():
 
 async def rodar():
     from aiohttp import web
-    from . import audio
+    from . import audio, som
     from .servidor import criar
     os.environ.setdefault("SD_ENABLE_ASIO", "1")  # antes do import: liga o ASIO do sounddevice
     sd = await asyncio.get_running_loop().run_in_executor(audio.FIO, importlib.import_module, "sounddevice")
     dados = Path(os.environ.get("DESAFINA_DADOS") or Path(__file__).parents[1] / "dados")
     dados.mkdir(parents=True, exist_ok=True)
+    os.environ["DESAFINA_CELULARES"] = str(dados)       # os processos do som leem ali quais celulares estao ligados
+    sd = som.embrulhar(sd)
     site = criar(sd, dados, codigo())
     corredor = web.AppRunner(site, access_log=None, shutdown_timeout=1)
     await corredor.setup()
