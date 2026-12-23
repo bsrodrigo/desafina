@@ -134,7 +134,7 @@ class Celular:
         self.state, self._role = "connecting", "server"         # o canal pergunta isto
         self.sctp = RTCSctpTransport(self)
         self.sctp.on("datachannel", self.novo_canal)
-        self.chegou, self.nivel, self.chegadas = 0, 0.0, []
+        self.chegou, self.ultima, self.buraco = 0, None, 0.0
 
     # o que o canal de dados espera de quem leva os pacotes
     def _register_data_receiver(self, r):
@@ -213,6 +213,10 @@ class Celular:
         if not self.id or not isinstance(d, bytes) or len(d) < 6:
             return
         self.chegou += 1
+        agora = time.monotonic()
+        if self.ultima:                     # o maior tempo sem chegar voz: e o que vira corte no som
+            self.buraco = max(self.buraco, agora - self.ultima)
+        self.ultima = agora
         self.casa.espalhar(self.id, d)
 
     def recado(self, d):
@@ -222,11 +226,14 @@ class Celular:
             return
         k = o.get("k")
         if k == "eco":
-            self.mandar(o)
+            self.mandar(dict(o, b=round(self.buraco * 1000)))
+            self.buraco = 0.0
         elif k == "oi":                     # ainda escolhendo o nome: quer saber quem ja esta na roda
             self.mandar(self.casa.gente)
         elif k == "sair":
             self.fechar()
+        elif k == "aparelho" and self.id and isinstance(o.get("a"), dict):
+            self.casa.aparelhos[self.id] = str({x: o["a"][x] for x in list(o["a"])[:10]})[:300]
         elif k == "vol" and self.id:
             self.casa.dizer(dict(k="vol", id=self.id, v=max(0.0, min(1.0, float(o.get("v") or 0)))))
         elif k == "ola":
@@ -270,7 +277,7 @@ class Casa(asyncio.DatagramProtocol):
         self.contexto.set_options(SSL.OP_NO_QUERY_MTU)
         self.rede = self.dentro = None
         self.por_apelido, self.caminhos, self.lugares, self.ouvintes = {}, {}, {}, {}
-        self.gente = dict(k="gente", lista=[])
+        self.gente, self.aparelhos = dict(k="gente", lista=[]), {}
         self.filas, self.medidas = {}, {}       # medidas: pacotes que chegaram, que foram para o som, e o pico
 
     def connection_made(self, rede):
@@ -360,7 +367,7 @@ class Casa(asyncio.DatagramProtocol):
             await asyncio.sleep(0.5)
             vez += 1
             if vez % 4 == 0 and self.medidas:
-                self.dizer(dict(k="medidas", m={i: [a, b, round(p, 3)] for i, (a, b, p) in self.medidas.items()}))
+                self.dizer(dict(k="medidas", m={i: [a, b, round(p, 3)] for i, (a, b, p) in self.medidas.items()}, a=self.aparelhos))
             agora = time.monotonic()
             for c in list(self.por_apelido.values()):
                 if agora - c.visto > 8:

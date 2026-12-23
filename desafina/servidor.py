@@ -79,7 +79,7 @@ class App:
         self.acabou = self.viu_janela = False
         self.ajustando = False
         self.celulares, self.hub, self.convite = [], None, None
-        self.medidas, self.medidas_antes, self.wifi = {}, {}, ""
+        self.medidas, self.medidas_antes, self.aparelhos, self.wifi = {}, {}, {}, ""
         (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
         self.de_fato = None         # o microfone que toca quando o escolhido nao existe, ou ninguem escolheu ainda
@@ -583,7 +583,7 @@ class App:
                     self.por_volume(nome, o["v"])
                     self.salvar_cfg()
             elif o["k"] == "medidas":
-                self.medidas = o["m"]
+                self.medidas, self.aparelhos = o["m"], o.get("a") or {}
                 continue
             elif o["k"] == "celulares":
                 self.mudou_celulares(o["lista"])
@@ -725,7 +725,7 @@ class App:
                     self.guardar_mic(c["mic"], ganho=novo)
                     self.anotar(f"{c['mic']}: costuma chegar em {x:.3f}, ganho de {g} para {novo}")
                 m, a = self.medidas.get(c["id"], [0, 0, 0]), self.medidas_antes.get(c["id"], [0, 0, 0])
-                self.anotar(f"{c['mic']}: chegaram {m[0] - a[0]} pacotes, foram para o som {m[1] - a[1]}, pico {m[2]}")
+                self.anotar(f"{c['mic']}: chegaram {m[0] - a[0]} pacotes, foram para o som {m[1] - a[1]}, pico {m[2]}, aparelho {self.aparelhos.get(c['id'])}")
 
     async def fechar_sessao(self):
         s, self.sessao, self.tocando = self.sessao, None, None

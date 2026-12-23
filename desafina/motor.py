@@ -6,7 +6,7 @@ import time
 import numpy as np
 
 from . import afinacao, audio
-from .placa import ATRASOS, FALHAS, PIOR, PLACA, POS, SECOU, VOL, memoria, vistas
+from .placa import ATRASOS, FALHAS, PIOR, PLACA, POS, SECOU, VOL, FILA, memoria, vistas
 from .placa import VOZ as FORCA
 
 VOZ = {}        # forca da voz de quem cantou por ultimo neste microfone
@@ -194,7 +194,7 @@ class Sessao:
         if self.painel is None:
             return
         cada = "; ".join(f"microfone {i + 1}: pico {c.pico:.2f}, estourou {100 * float(np.mean(c.estouros or [0])):.1f}%, "
-                         f"fila secou {int(self.painel[SECOU + i])}, delay {c.volta * 1000:.0f} ms"
+                         f"fila secou {int(self.painel[SECOU + i])}, com {self.painel[FILA + i]:.0f} ms, delay {c.volta * 1000:.0f} ms"
                          for i, c in enumerate(self.cantores))
         # quanto cada um costuma chegar enquanto canta: um celular acerta o volume por aqui, de uma musica para a outra
         self.costuma = [float(np.median(v)) if len(v := [p for p, canta in c.segundos if canta]) >= 15 else None for c in self.cantores]

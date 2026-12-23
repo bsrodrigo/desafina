@@ -33,8 +33,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 #avs svg{display:block;width:100%;height:100%}
 #porque{color:var(--soft);font-size:15px;text-align:center;text-wrap:pretty}
 #palco{align-items:center;text-align:center;justify-content:space-between;gap:16px;user-select:none;-webkit-user-select:none}
-#estado{text-align:left;min-height:44px;padding:9px 16px 9px 14px;border-radius:22px;font-weight:700;font-size:16px;line-height:26px;margin-right:auto!important;color:var(--tinta);display:flex;gap:10px}#estado::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor;flex:none;margin-top:8px}
-#estado.vivo{background:#34d27b}#estado.fora{background:#ff4d4d;color:#fff}#estado.ruim{background:#ffd23f}#estado.fora::before{animation:pisca 1s infinite alternate}@keyframes pisca{to{opacity:.25}}
+#estado{white-space:nowrap;text-align:left;min-height:44px;padding:9px 16px 9px 14px;border-radius:22px;font-weight:700;font-size:16px;line-height:26px;margin-right:auto!important;color:var(--tinta);display:flex;gap:10px}#estado i{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none;margin-top:8px}#estado svg{width:24px;height:20px;margin-top:2px;fill:currentColor;flex:none}
+#estado.vivo{background:#34d27b}#estado.fora{background:#ff4d4d;color:#fff}#estado.ruim{background:#ffd23f}#estado.fraco{background:#ffd23f}#estado.fora i{animation:pisca 1s infinite alternate}@keyframes pisca{to{opacity:.25}}
 #cantor{width:min(56vw,30dvh,240px);will-change:transform}
 #dica{color:var(--ink);min-height:3em;max-width:30ch;text-wrap:balance}
 #palco .cima{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%}#sair{min-height:44px;padding:0 20px;border-radius:22px;background:#ff3b4e;color:#fff}#sair:active{background:#d92b3d}#eu{min-height:44px;width:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}#eu svg{width:22px;height:22px}#quem{overflow-wrap:anywhere;max-width:100%}

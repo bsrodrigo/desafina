@@ -21,7 +21,7 @@ from . import ESCONDIDO, PYTHON, audio, microfone, som
 RAIZ = Path(__file__).parents[1]
 # posicoes do painel: quem escreve as seis primeiras e o programa; as outras, a placa
 MIC, MUSICA, GUIA, MANDA, REAL, PAUSADO, POS, FALHAS, ATRASOS, PIOR = range(10)
-VOZ, SECOU, VOL = 16, 32, 48    # um por microfone, a partir daqui
+VOZ, SECOU, FILA, VOL = 16, 32, 40, 48    # um por microfone, a partir daqui
 CABECA = 64 * 8
 
 
@@ -255,6 +255,7 @@ class Tocador:
             for k, (f, j) in enumerate(zip(fs, self.juntas)):
                 painel[VOZ + k] = f.foco.voz or 0
                 painel[SECOU + k] = j.secou if j else 0
+                painel[FILA + k] = (j.margem / j.taxa + max(0.0, j.excesso)) * 1000 if j else 0
             agora = relogio()
             if p > taxa:
                 painel[FALHAS] += bool(status)
