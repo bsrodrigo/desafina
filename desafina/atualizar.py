@@ -23,7 +23,7 @@ NOVIDADES = ["Três modos na tela inicial: Coral, Rankeado Solo e Batalha, cada 
              "Coral: entra quanta gente quiser, com placar que soma 3, 5, 10 músicas ou sem limite.",
              "Seu celular vira microfone em qualquer modo: toque em Entrar com o celular e leia o código.",
              "Logo nova, abertura com som, cortina no começo e no fim da música, confete e pódio animado.",
-             "Leve suas músicas pra outro PC: Exportar músicas num, Importar músicas no outro.",
+             "Leve suas músicas pra outro PC: nos três pontinhos, Exportar músicas num e Importar músicas no outro.",
              "Menos delay, menos microfonia e um volume pra cada microfone."]
 
 
