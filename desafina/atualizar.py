@@ -18,10 +18,11 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Menos microfonia: o Desafina percebe o apito no começo e corta só aquela frequência.",
-             "Volume automático: em cada música, a voz de cada um já entra na altura certa. Se você mudar, fica o seu.",
-             "Escreva pelo celular: clique na busca com o mouse do celular e o teclado abre na sua mão.",
-             "Mouse do celular mais firme, e a tela explica como rolar."]
+NOVIDADES = ["Celular vira mouse: aponte pra tela, mexa a mão e clique. Cada um tem a sua seta, com nome e cor.",
+             "Escreva pelo celular: clique na busca com a seta e o teclado abre na sua mão.",
+             "Código do celular já na tela inicial, com o avatar de quem entrou brilhando quando a pessoa fala.",
+             "Menos microfonia: o Desafina percebe o apito no começo e corta só aquela frequência.",
+             "Volume automático: em cada música, a voz de cada um já entra na altura certa. Se você mudar, fica o seu."]
 
 
 def numeros(v):
