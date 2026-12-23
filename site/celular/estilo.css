@@ -56,3 +56,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 .pe #repetido{flex:1 1 100%}.pe button{min-height:64px;border-radius:32px;padding:0 14px;font-size:18px}.pe #virar{flex:2 1 0;font-size:20px}.pe #desistir{flex:1 1 0;background:#242c3d}
 #cara{width:100px}#ficha{margin-top:10px;gap:9px}#entrar h1{font-size:clamp(30px,8.400vw,38px)}#nome{min-height:54px}#avs button{padding:3px}#avs{gap:4px;margin:0}
 @media(max-height:640px){#cara{display:none}}
+
+#vez{align-self:center;text-align:center;padding:12px 24px;border-radius:99px;font:800 24px/1.1 Anybody,sans-serif;font-stretch:112%;background:#ffffff14;color:#a9b3c7}#vez[hidden]{display:none}
+#vez.sua,#vez.junto{background:var(--c,#ff7a1a);color:#0a0e18;animation:salta .4s cubic-bezier(.2,.9,.3,1.6)}#vez.ja{color:#ffd23f}@keyframes salta{from{transform:scale(1.35)}}

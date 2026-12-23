@@ -517,6 +517,7 @@ class App:
                 self.sessao = await no_som(abrir)
             except audio.ErroDeSom as e:
                 return erro(str(e))
+            self.quem_batalha, self.vez_dita = [str(x)[:24] for x in d.get("gente") or []][:4], {}
             self.tocando, self.quais = i, [" ".join(x.split()) for x in quais]
             self.medidas_antes = self.medidas
             self.cantando.touch()
@@ -703,7 +704,31 @@ class App:
         if nome:
             self.cfg["mics"][" ".join(nome.split())] = dict(modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])
 
+    def dizer_vez(self, t):
+        """Batalha: o celular de cada um mostra se e a vez dele, e avisa um pouco antes."""
+        s, gente = self.sessao, self.quem_batalha
+        if not s or not s.batalha or len(gente) != len(s.batalha):
+            return
+        k = max((j for j, x in enumerate(s.escala) if t + 0.5 >= x[0] * PASSO), default=0)
+        agora, depois = s.escala[k][2], s.escala[k + 1][2] if k + 1 < len(s.escala) else []
+        perto = s.escala[k][1] * PASSO - t < 3.5
+        for p, m in enumerate(s.batalha):
+            c = next((c for c in self.celulares if " ".join(c["mic"].split()) == self.quais[m]), None)
+            if not c:
+                continue
+            o = (dict(v="junto") if len(agora) == len(gente) else dict(v="sua")) if p in agora else dict(
+                v="ja") if perto and p in depois else dict(v="espera", nome=gente[agora[0]])
+            if self.vez_dita.get(c["id"]) != o:
+                self.vez_dita[c["id"]] = o
+                self.pedir_hub(dict(k="recado", id=c["id"], o=dict(o, k="vez")))
+
     def do_motor(self, i, o):
+        if o["k"] == "t":
+            self.dizer_vez(o["t"])
+        elif getattr(self, "vez_dita", None):
+            for c in self.vez_dita:
+                self.pedir_hub(dict(k="recado", id=c, o=dict(k="vez", v="")))
+            self.vez_dita = {}
         if o["k"] in ("fim", "erro_som"):
             self.sessao = self.tocando = None
             self.cantando.unlink(missing_ok=True)
