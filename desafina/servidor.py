@@ -43,7 +43,7 @@ class App:
         self.musicas, self.modelos = dados / "musicas", dados / "modelo"
         self.musicas.mkdir(parents=True, exist_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=1, mics={}, vozes={}, lentos={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=1, mics={}, vozes={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
         if not lido:                 # primeira vez que abre: nao ha novidade para contar
@@ -529,26 +529,10 @@ class App:
         """O volume deste microfone na caixa (0 a 1). Quem nunca foi mexido usa o geral."""
         return self.cfg["vozes"].get(" ".join(nome.split()), self.cfg["volumes"]["mic"])
 
-    def calar_lentos(self):
-        """Microfone bem mais lento que outro (camera, por exemplo): a voz sairia na caixa como eco. Fica so para a nota.
-
-        So decide uma vez por microfone. Quem aumentar o volume depois manda."""
-        ms = {n: self.ajuste_de(n)["ms"] for n in self.cfg["mics"]}
-        rapido = min((x for x in ms.values() if x), default=0)
-        for n, x in ms.items():
-            lento = bool(x) and x > 100 and x > rapido + 40
-            if lento and n not in self.cfg["lentos"]:
-                self.cfg["lentos"][n] = self.vol_de(n) or 0.5       # o volume de antes, para poder voltar
-                self.cfg["vozes"][n] = 0.0
-            elif x and not lento and n in self.cfg["lentos"]:
-                antes = self.cfg["lentos"].pop(n)
-                self.cfg["vozes"][n] = self.cfg["vozes"].get(n) or antes
-        self.salvar_cfg()
-
     def ajustes(self):
         """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
         pr = self.nome_principal()
-        return dict(principal=pr, vozes=self.cfg["vozes"], lentos=self.cfg["lentos"], mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
+        return dict(principal=pr, vozes=self.cfg["vozes"], mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
             "": dict(ms=None, calibrado=self.cfg["ganho_mic"] != 1.0), **{n: self.ajuste_de(n) for n in self.cfg["mics"]}})
 
     def guardar_mic(self, nome, **o):
@@ -807,7 +791,6 @@ class App:
         finally:
             self.ajustando = False
         self.guardar_mic(nome, modo=melhor)
-        self.calar_lentos()
         await self.mandar(self.estado())
         return web.json_response(melhor)
 
@@ -890,7 +873,6 @@ def criar(sd, dados, codigo=""):
         quando = time.strftime("%d/%m %H:%M", time.localtime(int(codigo) / 1e9)) if codigo else ""
         app.versao = f"v{VERSAO} · {quando}"
         app.retomar()
-        app.calar_lentos()
         asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
         asyncio.get_running_loop().run_in_executor(None, atualizar.limpar)
         ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic())]
