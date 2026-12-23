@@ -74,11 +74,13 @@ class Microfone:
     FAIXAS = 26
     CHAO = 0.07         # o que resta de uma faixa so com ruido; tirar tudo deixa a voz com som de agua
 
-    def __init__(self, taxa, q, desvio_hz=5.0, juntos=1, caixa=None):
+    def __init__(self, taxa, q, desvio_hz=5.0, juntos=1, caixa=None, impar=False):
         """juntos: quantos microfones estao abertos na mesma caixa. caixa: outro microfone, que ja ouviu o que ela tocou."""
         self.caixa = caixa
         self.juntos = juntos
-        self.tocas = collections.deque(maxlen=max(1, int(0.07 * taxa / (q * (2 if q < 200 else 1)))))
+        # bloco pequeno, ou coral grande: a parte pesada e feita um bloco sim, um nao, metade dos microfones em cada um
+        self.reveza = q < 200 or juntos > 4
+        self.tocas = collections.deque(maxlen=max(1, int(0.07 * taxa / (q * (2 if self.reveza else 1)))))
         self.taxa, self.q, self.desvio = taxa, q, desvio_hz
         self.sos = butter(2, 100, "highpass", fs=taxa, output="sos")
         self.zs = np.zeros((self.sos.shape[0], 2))
@@ -112,7 +114,7 @@ class Microfone:
         self.filtro = np.zeros(TAPS)
         self.filtro[0] = 1
         self.antigo, self.rabo = self.filtro, np.zeros(TAPS - 1)
-        self.salto, self.aberta = False, 0.0
+        self.salto, self.aberta = impar and self.reveza, 0.0
         voz = (f > 150) & (f < 5000)
         self.fv = self.mapa[:, voz].sum(axis=1) > 0
         self.espera, self.fala = 0.0, False
@@ -143,10 +145,9 @@ class Microfone:
         x = filtrar(self.sos, x, self.zs)
         self.buf[:-q] = self.buf[q:].copy()
         self.buf[-q:] = x
-        # em bloco pequeno, a analise (a parte pesada) e feita um bloco sim, um nao: 5 ms ainda e rapido
-        self.salto = not self.salto and q < 200
+        self.salto = not self.salto and self.reveza
         if not self.salto:
-            self._analisar(volume * pc, dt * (2 if q < 200 else 1), cantando)
+            self._analisar(volume * pc, dt * (2 if self.reveza else 1), cantando)
         cheio = np.concatenate([self.rabo, x])
         self.rabo = cheio[-(TAPS - 1):]
         r = np.linspace(0, 1, q)
@@ -156,7 +157,10 @@ class Microfone:
             self.antigo = self.filtro
         self.limpa = x                          # a voz tratada, antes da porta: a nota e medida nela
         nova = self.porta + float(np.clip(self.aberta - self.porta, -dt / 0.15, dt / 0.004))
-        x *= np.linspace(self.porta, nova, q)
+        if not nova and not self.porta:         # porta fechada: nada sai daqui, nem precisa de conta
+            self.za[:], self.zb[:], self.ultimo = 0, 0, 0.0
+            return np.zeros(q, np.float32)
+        x = x * np.linspace(self.porta, nova, q)
         self.porta = nova
         a, b = filtrar(self.sa, x, self.za), filtrar(self.sb, x, self.zb)
         a, self.ultimo = np.concatenate(([self.ultimo], a[:-1])), float(a[-1])

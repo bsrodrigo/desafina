@@ -26,7 +26,7 @@ from pathlib import Path
 PORTA = 47470
 SITE = os.environ.get("DESAFINA_SITE") or "https://desafina.vercel.app/celular/"
 BISCOITO = 0x2112A442
-MAXIMO = 6
+MAXIMO = 8
 
 
 # --- STUN: o aperto de mao que descobre o caminho. So a parte de responder

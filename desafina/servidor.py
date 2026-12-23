@@ -17,7 +17,7 @@ from aiohttp import WSMsgType, web
 from . import ESCONDIDO, PYTHON, VERSAO
 from .afinacao import PASSO
 from .volume_pc import VolumePC
-from . import atualizar, audio, importar, motor
+from . import atualizar, audio, importar, motor, placa
 
 UI = Path(__file__).parent / "ui"
 AUDIO = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".aac", ".wma"}
@@ -491,7 +491,7 @@ class App:
         p = self.pasta(i)
         if self.ajustando:
             return erro("Espere o ajuste do som terminar.")
-        nomes = list(dict.fromkeys(str(x) for x in d.get("mics") or []))[:4]
+        nomes = list(dict.fromkeys(str(x) for x in d.get("mics") or []))[:placa.CABEM]
         mics = [self.mic_de(x) for x in nomes] if nomes else [
             dict(entrada=self.cfg["entrada"], modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])]
         quais = nomes or [self.nome_principal()]
@@ -549,7 +549,7 @@ class App:
     def contar_gente(self):
         """Avisa os celulares de quem ja esta na roda, para ninguem repetir nome, avatar ou cor."""
         lista = [dict(nome=str(p.get("nome")), av=p.get("av"), cor=p.get("cor") or "") for p in self.ler("disputa.json", {}).get("junto") or []
-                 if not p.get("cel") and not re.fullmatch(r"Cantor \d", str(p.get("nome")))]
+                 if not p.get("cel") and not re.fullmatch(r"Cantor \d+", str(p.get("nome")))]
         lista += [dict(id=c["id"], nome=c["nome"], av=c["av"], cor=c["cor"]) for c in self.celulares]
         if self.hub:
             self.pedir_hub(dict(k="gente", lista=lista))
@@ -790,9 +790,9 @@ class App:
         d = await req.json()
 
         def limpos(lista):
-            return [n for n in (" ".join(str(n or "").split())[:24] for n in lista[:8]) if n]
+            return [n for n in (" ".join(str(n or "").split())[:24] for n in lista[:30]) if n]
         nomes = limpos(d.get("nomes") or [d.get("nome")])
-        grupos = [limpos(g) for g in (d.get("grupos") or [])[:4]]      # um por microfone, cada um com a sua nota
+        grupos = [limpos(g) for g in (d.get("grupos") or [])[:placa.CABEM]]      # um por microfone, cada um com a sua nota
         if grupos:
             nomes = [n for g in grupos for n in g]
         if not nomes:
@@ -902,9 +902,19 @@ class App:
         if e:
             await no_som(e.fechar)
 
+    async def abertura(self, req):
+        """O Chrome so deixa a pagina tocar som depois de um clique. Na abertura, quem toca e o Windows."""
+        if os.name == "nt" and not self.sessao:
+            import winsound
+            if (await req.json()).get("parar"):
+                winsound.PlaySound(None, 0)
+                return web.json_response({})
+            winsound.PlaySound(str(UI / "sons" / "abertura.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        return web.json_response({})
+
     async def escutar(self, req):
         """Mostra na tela quem esta falando em cada microfone. Lista vazia desliga."""
-        nomes = [str(x) for x in (await req.json()).get("mics") or []][:4]
+        nomes = [str(x) for x in (await req.json()).get("mics") or []][:12]
         async with self.trava:
             await self.calar()
             if nomes and not self.sessao and not self.ajustando:
@@ -1098,7 +1108,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/letras", r("letras"))
     web_app.router.add_get("/api/disputa", r("disputa"))
     web_app.router.add_get("/api/historico", r("historico"))
-    for n in ("sair", "disputa", "importar", "buscar", "celular", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
+    for n in ("sair", "disputa", "importar", "buscar", "celular", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "abertura", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
               "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))

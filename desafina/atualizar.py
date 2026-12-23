@@ -18,15 +18,12 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Modo Batalha: o sorteio monta os duelos, a música se divide entre vocês e quem vence passa de fase.",
-             "Seu celular vira microfone: toque em Entrar com o celular e leia o código. Vale sozinho, cantando junto e na disputa.",
-             "Cantar junto agora tem placar: some os pontos de 3, 5 ou 10 músicas, ou sem limite, e feche com pódio.",
-             "Disputa: veja quem é o próximo, passe a vez no topo e comece outra com a mesma turma.",
-             "No celular dá pra escolher nome, avatar e cor, mudar o seu volume e desligar o microfone.",
-             "Menos microfonia com vários microfones ou celulares perto um do outro.",
-             "Cada microfone tem o seu volume, que dá pra mudar cantando.",
-             "Na pesquisa, toque em várias músicas pra pôr na fila sem sair dela, e desça pra ver mais.",
-             "Menos delay, e um botão em Som que mede todos os microfones de uma vez."]
+NOVIDADES = ["Três modos na tela inicial: Coral, Rankeado Solo e Batalha, cada um com a sua cara.",
+             "Batalha: o sorteio monta os duelos, a música se divide entre vocês e quem vence passa de fase.",
+             "Coral: entra quanta gente quiser, com placar que soma 3, 5, 10 músicas ou sem limite.",
+             "Seu celular vira microfone em qualquer modo: toque em Entrar com o celular e leia o código.",
+             "Abertura nova, cortina no começo e no fim da música, confete e pódio animado.",
+             "Menos delay, menos microfonia e um volume pra cada microfone."]
 
 
 def numeros(v):

@@ -21,8 +21,10 @@ from . import ESCONDIDO, PYTHON, audio, microfone, som
 RAIZ = Path(__file__).parents[1]
 # posicoes do painel: quem escreve as seis primeiras e o programa; as outras, a placa
 MIC, MUSICA, GUIA, MANDA, REAL, PAUSADO, POS, FALHAS, ATRASOS, PIOR = range(10)
-VOZ, SECOU, FILA, VOL = 16, 32, 40, 48    # um por microfone, a partir daqui
-CABECA = 64 * 8
+CABEM = 8                                # microfones ao mesmo tempo: mais que isso, o calculo do som nao cabe no prazo
+VOZ, SECOU, FILA, VOL = 16, 32, 48, 64    # um por microfone, a partir daqui
+PAINEL = 80
+CABECA = PAINEL * 8
 
 
 def memoria(nome=None, tamanho=0):
@@ -38,7 +40,7 @@ def vistas(mem, total, mics):
     """Painel, o que saiu na caixa e, de cada microfone: o som cru, a voz ja limpa e se havia voz a cada 10 ms."""
     base = CABECA + 4 * total
     cada = 8 * total + (total // 400 + 8) // 4 * 4
-    return (np.ndarray(64, np.float64, mem.buf), np.ndarray(total, np.float32, mem.buf, CABECA),
+    return (np.ndarray(PAINEL, np.float64, mem.buf), np.ndarray(total, np.float32, mem.buf, CABECA),
             [dict(cru=np.ndarray(total, np.float32, mem.buf, base + k * cada),
                   limpa=np.ndarray(total, np.float32, mem.buf, base + k * cada + 4 * total),
                   fala=np.ndarray(total // 400 + 2, np.uint8, mem.buf, base + k * cada + 8 * total)) for k in range(mics)])
@@ -189,8 +191,8 @@ class Tocador:
             fs = self.filtros
             if fs is None or fs[0].q != q:
                 fs = []
-                for _ in mics:
-                    fs.append(microfone.Microfone(taxa, q, juntos=len(mics), caixa=fs[0] if fs else None))
+                for k in range(len(mics)):
+                    fs.append(microfone.Microfone(taxa, q, juntos=len(mics), caixa=fs[0] if fs else None, impar=bool(k % 2)))
                 for f, x in zip(fs, mics):
                     f.foco.voz = x["voz"]
                 self.filtros = fs
