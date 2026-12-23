@@ -32,24 +32,5 @@ const chama=(html,antesNome,nome,cor)=>{if(calmo)return;document.querySelector('
 // --- cada tela entra em pecas, uma depois da outra
 let ultima='';
 const entrar=s=>{const id=s?.id;if(!s||id==ultima)return;const primeira=!ultima;ultima=id;if(calmo||primeira||id=='cantar'||id=='podio'||id=='passa')return;const l=[...s.children].flatMap(x=>x.matches('.duas,.modos')?[...x.children]:[x]).filter(x=>!x.hidden).slice(0,9);l.forEach((x,i)=>x.animate([{opacity:0,transform:'translateY(34px) scale(.97)'},{opacity:1,transform:'none'}],{duration:460,delay:i*60,easing:'cubic-bezier(.2,.9,.25,1.15)',fill:'backwards'}))};
-// --- abertura do jogo, no compasso de sons/abertura.wav
-const abertura=async(pronto)=>{if(calmo)return;const d=pos('','<i class="luzona"></i>');d.id='abertura';let svg='';try{svg=await(await fetch('/ui/nome.svg')).text()}catch{d.remove();return}d.insertAdjacentHTML('beforeend',svg);const l=[1,2,3,4,5,6,7,8].map(i=>d.querySelector('#l'+i)),D=l[0],[,o1,o2,boca,ling]=D.children;for(const x of[o1,o2])x.style.transformOrigin='50% 50%';boca.style.transformOrigin='50% 0%';for(const x of D.children)x.style.transformBox='fill-box';
- let pula=false;const fim=new Promise(f=>{const x=()=>{pula=true;f()};d.addEventListener('pointerdown',x);addEventListener('keydown',x,{once:true});setTimeout(f,3900)});
- for(const x of l)x.style.opacity=0;const a=new Audio('/ui/sons/abertura.wav');a.volume=.75;let mudo=false;await new Promise(f=>{a.oncanplaythrough=f;a.onerror=f;setTimeout(f,900)});try{await a.play()}catch{mudo=true;window.Desafina?.api('abertura',{}).catch(()=>{})}
- const em=(x,t,q,dur,e='cubic-bezier(.2,.9,.3,1.4)')=>x?.animate(q,{delay:t*1000,duration:dur*1000,easing:e,fill:'both'}),aparece=(x,t)=>setTimeout(()=>x.style.opacity=1,t*1000);
- // o D cai, amassa e levanta
- aparece(D,.22);em(D,.22,[{transform:'translateY(-130vh) rotate(-14deg)'},{transform:'none'}],.28,'cubic-bezier(.6,0,1,.8)');D.animate([{transform:'none'},{transform:'scale(1.32,.62)',offset:.22},{transform:'scale(.88,1.16)',offset:.5},{transform:'scale(1.05,.95)',offset:.75},{transform:'none'}],{delay:500,duration:300});
- const abreBoca=(t,dur,q=1.14)=>boca.animate([{transform:'scale(1)'},{transform:`scale(1.04,${q})`,offset:.3},{transform:`scale(1.04,${q})`,offset:.75},{transform:'scale(1)'}],{delay:t*1000,duration:dur*1000});
- // canta uma letra por vez, para fora da boca
- [[1,.80],[2,.94],[3,1.08],[4,1.22],[6,2.20],[7,2.34]].forEach(([i,t])=>{aparece(l[i],t);em(l[i],t,[{transform:`translate(-${90+i*30}%,14%) scale(.1) rotate(-30deg)`},{transform:'translateY(-16%) scale(1.12) rotate(5deg)',offset:.55},{transform:'none'}],.32);abreBoca(t,.15)});
- // o i entra, desafina e cai para o lado
- aparece(l[5],1.36);em(l[5],1.36,[{transform:'translate(-200%,10%) scale(.1)'},{transform:'translateY(-18%) scale(1.1) rotate(-14deg)',offset:.22},{transform:'rotate(-14deg)',offset:.36},{transform:'rotate(-4deg)',offset:.5},{transform:'rotate(-9deg)',offset:.6},{transform:'rotate(34deg) translateY(10%)'}],.62,'ease-in-out');abreBoca(1.36,.5,1.2);for(const p of l[5].children)p.animate([{fill:'#f4f6fb'},{fill:'#ff4d78',offset:.5},{fill:'#ff4d78'}],{delay:1360,duration:900,fill:'both'});
- for(const o of[o1,o2])o.animate([{transform:'none'},{transform:'translate(24%,6%) scale(1.25)',offset:.25},{transform:'translate(24%,6%) scale(1.25)',offset:.8},{transform:'none'}],{delay:1560,duration:560});
- l[5].animate([{transform:'rotate(34deg) translateY(10%)'},{transform:'translateY(-46%) rotate(-10deg) scale(1.08)',offset:.55},{transform:'none'}],{delay:2030,duration:300,fill:'forwards',easing:'cubic-bezier(.3,.8,.4,1)'});
- // coro: todo mundo pula em onda
- abreBoca(2.34,1.15,1.2);l.forEach((x,i)=>x.animate([{transform:'none'},{transform:'translateY(-22%) scale(1.04,1.1)'},{transform:'scale(1.06,.9)',offset:.72},{transform:'none'}],{delay:2430+i*55,duration:430,easing:'cubic-bezier(.3,.7,.4,1)'}));d.querySelector('.luzona').animate([{opacity:0,transform:'scale(.2)'},{opacity:1,transform:'scale(1)',offset:.3},{opacity:.8,transform:'scale(1.06)'}],{delay:2340,duration:1300,fill:'forwards'});setTimeout(()=>{if(!pula)confete()},2380);
- await fim;if(pula){a.pause();if(mudo)window.Desafina?.api('abertura',{parar:true}).catch(()=>{})}
- // o nome voa para o canto, onde ele mora
- const casa=document.getElementById('nomemarca'),n=d.querySelector('svg'),A=n.getBoundingClientRect(),B=casa.getBoundingClientRect(),b=d.animate([{background:'#070b14'},{background:'#070b1400'}],{duration:480,delay:90,fill:'forwards'});d.querySelector('.luzona').animate([{opacity:0}],{duration:240,fill:'forwards'});for(const x of l)x.style.opacity=1;casa.style.visibility='hidden';n.style.transformOrigin='0 0';
- await feito(n.animate([{transform:'none'},{transform:`translate(${B.left-A.left}px,${B.top-A.top}px) scale(${B.width/A.width})`}],{duration:pula?320:620,easing:'cubic-bezier(.6,0,.2,1)',fill:'forwards'}));casa.style.visibility='';await feito(b);d.remove()};
+const abertura=()=>window.abrirDesafina({festa:confete,tocar:p=>window.Desafina?.api('abertura',p).catch(()=>{})});
 return{abertura,fecha,abre,confete,estala,sorteio,chama,entrar,calmo}})();

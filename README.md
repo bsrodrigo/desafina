@@ -1,4 +1,4 @@
-# Desafina
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="marca/7-nome.svg"><img src="marca/7-nome-escuro.svg" alt="Desafina" width="420"></picture></h1>
 
 Karaokê com nota, de graça, rodando no próprio PC com Windows. Você procura a música, ele separa a voz, acha a letra, e mostra ao vivo se você está afinado.
 

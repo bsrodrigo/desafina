@@ -8,14 +8,19 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#070b14">
 <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/img/icone-180.png">
 <link rel="preload" href="/fontes/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/celular/estilo.css">
 <script type="module" src="/celular/app.js"></script>
 </head>
 <body>
+<script src="/abertura.js"></script>
+<script>// uma vez so, mais rapida e sem som: enquanto ela passa, o celular ja vai achando o computador
+{let viu;try{viu=sessionStorage.abriu;sessionStorage.abriu=1}catch{}if(!viu)window.abrirDesafina?.({nome:'/img/nome.svg',som:null,v:1.4})}</script>
 <canvas id="luz" aria-hidden="true"></canvas>
 
 <main id="entrar" hidden>
+ <img id="nomemarca" src="/img/nome.svg" alt="Desafina">
  <div id="rede" role="status" hidden></div>
  <h1 id="etit">Quem vai cantar?</h1>
  <form id="ficha" novalidate>

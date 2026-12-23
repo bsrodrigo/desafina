@@ -59,3 +59,4 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 
 #vez{align-self:center;text-align:center;padding:12px 24px;border-radius:99px;font:800 24px/1.1 Anybody,sans-serif;font-stretch:112%;background:#ffffff14;color:#a9b3c7}#vez[hidden]{display:none}
 #vez.sua,#vez.junto{background:var(--c,#ff7a1a);color:#0a0e18;animation:salta .4s cubic-bezier(.2,.9,.3,1.6)}#vez.ja{color:#ffd23f}@keyframes salta{from{transform:scale(1.35)}}
+#nomemarca{height:30px;width:auto;align-self:flex-start;margin-bottom:12px;flex:none}#cara{width:84px}

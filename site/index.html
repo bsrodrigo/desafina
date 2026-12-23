@@ -10,14 +10,18 @@
 <meta property="og:type" content="website"><meta property="og:image" content="https://desafina.vercel.app/img/cartao.jpg"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#070b14">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icone-180.png">
 <link rel="preload" href="fontes/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
+<script src="abertura.js"></script>
+<script>// uma vez por visita; o navegador so deixa ter som depois de um clique, entao clicar na logo toca de novo, com som
+{const abre=som=>window.abrirDesafina?.({nome:'img/nome.svg',som:som&&'sons/abertura.mp3'});let viu;try{viu=sessionStorage.abriu;sessionStorage.abriu=1}catch{}if(!viu&&!location.hash)abre(navigator.userActivation?.hasBeenActive);addEventListener('click',e=>{if(e.target.closest('header .marca')){scrollTo(0,0);e.preventDefault();abre(document.getElementById('som').getAttribute('aria-pressed')!='false')}})}</script>
 <a class="pula" href="#conteudo">Pular pro conteúdo</a>
 <canvas id="luz" aria-hidden="true"></canvas>
 <header>
- <a class="marca" href="#topo"><img src="img/logo.svg" alt="" width="40" height="40">Desafina</a>
+ <a class="marca" href="#topo" title="Ouvir a abertura"><img id="nomemarca" src="img/nome.svg" alt="Desafina" height="42"></a>
  <nav><button id="som" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path class="ondas" d="M15.500 9a4.500 4.500 0 0 1 0 6m2.700-8.500a8 8 0 0 1 0 11"/><path class="mudo" d="m16 9.500 5 5m0-5-5 5"/></svg><span>Som ligado</span></button><a class="baixar mini" data-baixar href="https://github.com/bsrodrigo/desafina/releases/latest/download/Desafina-Instalador.exe">Baixar grátis</a></nav>
 </header>
 <main id="conteudo">
