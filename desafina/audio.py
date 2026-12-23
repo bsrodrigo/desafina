@@ -283,13 +283,14 @@ class Junta:
     """
     TAM = 1 << 15
 
-    def __init__(self, taxa_mic, taxa_caixa):
+    def __init__(self, taxa_mic, taxa_caixa, margem=None):
         self.taxa = taxa_mic
         self.razao = taxa_mic / taxa_caixa          # ha microfone (camera, por exemplo) que so grava em 16 ou 32 kHz
         self.fila = np.zeros(self.TAM, np.float32)
         self.entrou = 0                     # so o microfone escreve
         self.leu = None                     # so a caixa escreve; posicao quebrada
-        self.margem = self.taxa * 0.0015
+        self.margem = self.taxa * min(0.015, margem or 0.0015)      # o que ja se aprendeu deste microfone
+        self.excesso, self.pulos, self.menores = 0.0, 0, []
         self.sobras, self.passo = [], 1.0
         self.secou = 0
 
@@ -314,25 +315,34 @@ class Junta:
             self.secou += sobra < 0
             if sobra < 0:
                 self.margem = min(self.margem + self.taxa * 0.001, self.taxa * 0.015)
-            antigo = self._ler(min(self.leu, entrou - q * passo - 3), q, passo)
-            self.leu = entrou - anda - self.margem - 3
-            novo = self._ler(self.leu, q, self.razao)
-            self.leu += anda
-            self.sobras = []
-            r = np.linspace(0, 1, q, dtype=np.float32)
-            return antigo * (1 - r) + novo * r
+            return self._pular(entrou - anda - self.margem - 3, self.leu, q, entrou - 3)
         y = self._ler(self.leu, q, passo)
         self.leu = fim
         self.sobras.append(sobra)
         if len(self.sobras) * anda > self.taxa * 0.4:
-            erro = (min(self.sobras) - self.margem) / self.taxa
+            erro = self.excesso = (min(self.sobras) - self.margem) / self.taxa
+            self.menores = self.menores[-3:] + [erro]
+            # voz parada na fila ha mais de um segundo e delay a toa: esvazia de uma vez, em vez de levar meio minuto
+            if len(self.menores) == 4 and min(self.menores) > 0.006:
+                self.pulos += 1
+                de = fim - q * passo
+                return self._pular(de + min(self.menores) * self.taxa, de, q)
             self.passo = 1 + float(np.clip(erro * 0.8, -0.003, 0.003))
             self.sobras = []
         return y
 
-    def _ler(self, de, q, passo):
+    def _pular(self, para, de, q, ate=None):
+        """Troca de lugar na fila, passando de um ponto para o outro sem estalo. ate: onde o som acaba."""
+        antigo, novo = self._ler(de, q, self.razao * self.passo, ate), self._ler(para, q, self.razao)
+        self.leu, self.sobras, self.menores, self.passo = para + q * self.razao, [], [], 1.0
+        r = np.linspace(0, 1, q, dtype=np.float32)
+        return antigo * (1 - r) + novo * r
+
+    def _ler(self, de, q, passo, ate=None):
         """Le entre as amostras, com curva de quatro pontos."""
         pos = de + np.arange(q) * passo
+        if ate is not None:
+            pos = np.minimum(pos, ate)
         i = np.floor(pos).astype(np.int64)
         f = (pos - i).astype(np.float32)
         a, b, c, d = (self.fila[(i + k) % self.TAM] for k in (-1, 0, 1, 2))
@@ -376,13 +386,13 @@ def abrir_mic(sd, entrada, ritmos, taxa):
     erro = None
     for ritmo in ritmos:
         for canais in dict.fromkeys([min(2, sd.query_devices(entrada)["max_input_channels"]), 1]):
-            junta = Junta(ritmo["taxa"], taxa)
+            junta = Junta(ritmo["taxa"], taxa, ritmo.get("margem"))
 
             def ouvir(ent, q, t, status, junta=junta):
                 junta.guardar(para_float(ent))
             try:
                 return _ligar(sd.InputStream, device=entrada, samplerate=ritmo["taxa"], channels=canais, callback=ouvir,
-                              blocksize=max(32, 128 * ritmo["taxa"] // 48000) if ritmo["exclusivo"] else 0,
+                              blocksize=ritmo.get("bloco", max(32, 128 * ritmo["taxa"] // 48000)) if ritmo["exclusivo"] else 0,
                               dtype="int16" if ritmo["exclusivo"] else "float32",
                               extra_settings=_ws(sd, ritmo["exclusivo"])), junta, ritmo
             except Exception as e:
@@ -411,8 +421,11 @@ def abrir_separado(sd, base, folga, ritmos, fabrica, usar_junta):
     raise erro
 
 
-def medir_separado(sd, base, folga, ritmos, alto, segundos=4):
-    """Toca cliques e ouve a volta pelo mesmo caminho usado para cantar. Devolve (ms ou None, volume, modo)."""
+LENTO = 90          # ms: a partir daqui, a voz na caixa ja incomoda quem canta
+
+
+def medir_separado(sd, base, folga, ritmos, alto, segundos=7):
+    """Toca cliques e ouve a volta pelo mesmo caminho usado para cantar. Devolve (ms ou None, volume, modo, como foi)."""
     guarda = {}
 
     def fabrica(taxa, canais):
@@ -433,11 +446,14 @@ def medir_separado(sd, base, folga, ritmos, alto, segundos=4):
         for x in ss:
             x.abort()
             x.close()
-    r = calcular_delay(est["grav"], est["clique"], est["inicios"], base["taxa"])
-    volume = float(np.abs(est["grav"]).max())
+    # os primeiros cliques pegam o microfone ainda se acertando com a caixa: so valem os de depois
+    r = calcular_delay(est["grav"], est["clique"], est["inicios"][5:], base["taxa"])
+    volume, j = float(np.abs(est["grav"]).max()), guarda["junta"]
+    como = dict(cliques=[round(x) for x in r], fila=round((j.margem / j.taxa + j.excesso) * 1000, 1), secou=j.secou,
+                pulos=j.pulos, aparelho=[round(float(x.latency) * 1000, 1) for x in ss], margem=round(j.margem / j.taxa, 4))
     if len(r) < 3 or np.percentile(r, 75) - np.percentile(r, 25) > 4:
-        return None, volume, modo
-    return float(np.median(r)), volume, modo
+        return None, volume, modo, como
+    return float(np.median(r)), volume, modo, como
 
 
 def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
@@ -447,19 +463,24 @@ def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
     base = base_separada(sd, entrada, saida, 48000)
     ritmos = ritmos_mic(sd, entrada, 48000)
     passos = len(ritmos) + 2
+    margens = []
 
     def medir(folga, ritmo, k):
         nonlocal pico
         avisar(k / passos, None)
         rotulo = f"folga {folga}, microfone {'rapido' if ritmo['exclusivo'] else 'normal'} {ritmo['taxa']} Hz"
+        if "bloco" in ritmo:
+            rotulo += f" bloco {ritmo['bloco']}"
         try:
-            ms, volume, modo = medir_separado(sd, base, folga, [ritmo], alto)
+            ms, volume, modo, como = medir_separado(sd, base, folga, [ritmo], alto)
         except Exception as e:
             erros.append(str(e))
             registrar(f"{rotulo}: recusado, {e}")
             return None
         pico = max(pico, volume)
-        registrar(f"{rotulo}: delay {ms if ms is None else round(ms, 1)}, volume captado {volume:.3f}")
+        registrar(f"{rotulo}: delay {ms if ms is None else round(ms, 1)}, volume captado {volume:.3f}, {como}")
+        if ms is not None:
+            margens.append(como["margem"])
         return ms
     for k, ritmo in enumerate(ritmos):
         if ritmo["exclusivo"] and any(x["exclusivo"] for _, x in bons):
@@ -476,9 +497,17 @@ def ajustar_separado(sd, entrada, saida, avisar, registrar, fator):
         raise ErroDeSom("O Windows não deixou usar esse microfone com essa saída. Feche programas que usam o som "
                         f"ou escolha outra saída. ({erros[-1] if erros else 'sem detalhes'})")
     ms, ritmo = min(bons, key=lambda x: x[0])
+    if ms > LENTO and ritmo["exclusivo"]:         # microfone de camera costuma atrasar: tenta outros jeitos de pedir o som
+        jeitos = [dict(ritmo, bloco=b) for b in (0, ritmo["taxa"] // 200, ritmo["taxa"] // 100)]
+        passos += len(jeitos)
+        for k, x in enumerate(jeitos):
+            novo = medir(1, x, len(ritmos) + k)
+            if novo is not None and novo < ms - 3:
+                ms, ritmo = novo, x
+    ritmo = dict(ritmo, margem=float(np.median(margens)))
     tempos = {"1": ms}
     for k, folga in enumerate((0, 2)):
-        x = medir(folga, ritmo, len(ritmos) + k)
+        x = medir(folga, ritmo, passos - 2 + k)
         if x is not None:
             tempos[str(folga)] = x
     return dict(base, modo="WASAPI exclusivo", bloco=FOLGAS[1]["bloco"], ritmo=ritmo, ms=ms, tempos=tempos, falhas=0)
