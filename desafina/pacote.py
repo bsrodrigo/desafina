@@ -132,6 +132,9 @@ def importar(arquivo, musicas, andar):
                         continue
                     with z.open(dentro[i][n]) as de, open(p / n, "wb") as para:
                         _copiar(de, para, passo)
+            except (zipfile.BadZipFile, EOFError):
+                shutil.rmtree(p, ignore_errors=True)
+                raise ValueError("O arquivo está estragado no meio. Copie de novo do outro PC. O que veio antes já ficou aqui.") from None
             except BaseException:
                 shutil.rmtree(p, ignore_errors=True)
                 raise

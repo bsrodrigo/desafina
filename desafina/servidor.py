@@ -459,6 +459,7 @@ class App:
         finally:
             tmp.unlink(missing_ok=True)
             self.pacote_ocupado = False
+            await self.mandar(self.estado())      # parou no meio: o que ja chegou inteiro aparece
         for i, l in notas.items():
             melhor = {n["nome"].lower(): n for n in self.notas.get(i, [])}     # cada pessoa tem so a melhor nota
             for n in l:
