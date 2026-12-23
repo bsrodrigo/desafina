@@ -49,3 +49,4 @@ footer{position:relative;display:flex;gap:10px 30px;flex-wrap:wrap;padding:26px 
 #aviso{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#fff;color:#0a0e18;font-weight:600;padding:14px 22px;border-radius:20px;z-index:30;max-width:min(560px,92vw);width:max-content;box-shadow:0 20px 60px #000b}
 @media(max-width:760px){#turma{grid-template-columns:repeat(6,minmax(0,1fr))}#saber{grid-template-columns:minmax(0,1fr)}.faixa label{grid-template-columns:1fr 1fr}.faixa label input{grid-column:1/-1;grid-row:1}.faixa label span:first-child{text-align:left}.faixa label span:last-child{text-align:right}#som span{display:none}#som{width:46px;padding:0;justify-content:center}.abre .baixar{width:100%}h1{font-size:12.6vw}#topo{min-height:0;gap:26px}footer span:last-child{margin:0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+#fim .nota{margin:-22px 0 0;font-size:15px;color:#a9b3c7}

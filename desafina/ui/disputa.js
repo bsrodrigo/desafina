@@ -233,6 +233,9 @@ $('qtas').onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;roda.lim
 $('rfecha').onclick=()=>{if(!rodaSegura){rodaSegura=true;telaRoda();return}rodaSegura=false;podio(roda.gente)};
 $('segue').onclick=()=>mesa(true);
 api('disputa').then(d=>{const bom=p=>p&&typeof p.nome=='string'&&avatares[p.av];if(d.disp&&Array.isArray(d.disp.gente)&&Array.isArray(d.disp.fila)&&d.disp.gente.every(bom))disp=d.disp;if(Array.isArray(d.salvos))salvos=d.salvos.filter(bom);if(Array.isArray(d.junto)&&d.junto.every(bom))junto=d.junto;if(d.roda&&Array.isArray(d.roda.gente)&&d.roda.gente.every(p=>bom(p)&&Array.isArray(p.notas)))roda=d.roda;if(d.bat&&Array.isArray(d.bat.gente)&&d.bat.gente.every(bom)&&Array.isArray(d.bat.fases))bat=d.bat;carregou=true;sincCel();if(tela()=='inicio')casa()}).catch(falha);
+// dicas pequenas na tela inicial, uma por vez
+const DICAS=['Ligue uma caixa de som por cabo no PC pra ouvir sua voz alta e sem atraso.','Caixa Bluetooth atrasa a voz. Pra cantar, prefira o cabo.','Som saindo pela TV no HDMI pode atrasar a voz. Se usar, ligue o Modo Jogo da TV.','Deu microfonia? Afaste o microfone da caixa ou abaixe o volume dele.','Cantando pelo celular? Fique perto do roteador.'];
+let qualDica=0;const mudaDica=()=>{const s=$('dica').querySelector('span');s.style.opacity=0;setTimeout(()=>{s.textContent=DICAS[qualDica++%DICAS.length];s.style.opacity=1},calmo?0:400)};mudaDica();setInterval(()=>{if(tela()=='inicio'&&!document.hidden)mudaDica()},14000);
 // so na primeira vez que a janela abre: recarregar por atualizacao nao repete
 try{if(!sessionStorage.abriu){sessionStorage.abriu=1;Festa.abertura().finally(()=>setTimeout(window.Desafina.verNova,900))}}catch{}
 }

@@ -22,7 +22,7 @@ NOVIDADES = ["Três modos na tela inicial: Coral, Rankeado Solo e Batalha, cada 
              "Batalha: o sorteio monta os duelos, a música se divide entre vocês e quem vence passa de fase.",
              "Coral: entra quanta gente quiser, com placar que soma 3, 5, 10 músicas ou sem limite.",
              "Seu celular vira microfone em qualquer modo: toque em Entrar com o celular e leia o código.",
-             "Abertura nova, cortina no começo e no fim da música, confete e pódio animado.",
+             "Logo nova, abertura com som, cortina no começo e no fim da música, confete e pódio animado.",
              "Menos delay, menos microfonia e um volume pra cada microfone."]
 
 
