@@ -40,8 +40,8 @@ $('desistir').onclick=()=>{({nome,av,cor}=antes);antes=null;vestir();$('repetido
 const telaEntrar=()=>{antes=null;$('etit').textContent='Quem vai cantar?';$('virar').textContent='Virar microfone';$('desistir').hidden=true;$('porque').hidden=false;$('nome').value=nome;$('repetido').hidden=true;vestir();mostrar('entrar')};
 $('sair').onclick=()=>{fecharMouse();vez++;dentro=false;if(recados?.readyState=='open')recados.send(JSON.stringify({k:'sair'}));const c=con;setTimeout(()=>c?.close(),300);ligado=false;desligarMic();trava?.release?.().catch(()=>{});aviso('Você saiu',`<p>Valeu, ${seguro(nome)}! O microfone deste celular está desligado.</p>`,'Voltar a cantar',()=>{tentou=0;telaEntrar();conectar()})};
 // o volume da propria voz na caixa do PC. Quem mexe la, muda aqui tambem
-let mexi=0;const verVol=v=>{$('vol').value=Math.round(v*100);$('voln').textContent=$('vol').value+'%'};
-$('vol').oninput=()=>{mexi=performance.now();$('voln').textContent=$('vol').value+'%';if(recados?.readyState=='open')recados.send(JSON.stringify({k:'vol',v:$('vol').value/100}))};
+let mexi=0;const verAuto=a=>{$('volauto').hidden=!a;$('volta').hidden=a};const verVol=v=>{$('vol').value=Math.round(v*100);$('voln').textContent=$('vol').value+'%'};
+$('volta').onclick=()=>{mexi=0;verAuto(true);if(recados?.readyState=='open')recados.send(JSON.stringify({k:'vol',v:0,auto:true}))};$('vol').oninput=()=>{mexi=performance.now();verAuto(false);$('voln').textContent=$('vol').value+'%';if(recados?.readyState=='open')recados.send(JSON.stringify({k:'vol',v:$('vol').value/100}))};
 
 // --- o microfone, sem os tratamentos do celular: eles atrasam e estragam a voz cantada
 const PEDIDO={audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,latency:0}},parou=()=>{if(!$('palco').hidden)estado('O microfone parou. Toque aqui pra voltar.',true)};
@@ -71,7 +71,7 @@ const resposta=p=>['v=0','o=- 1 1 IN IP4 127.0.0.1','s=-','t=0 0','a=ice-lite','
 const conectar=async()=>{const p=pc();if(!p){semQR();return}const minha=++vez;con?.close();ligado=false;estado(tentou?'Desconectado':'Procurando o computador');
  const c=con=new RTCPeerConnection();voz=c.createDataChannel('voz',{ordered:false,maxRetransmits:0});recados=c.createDataChannel('recados');voz.binaryType='arraybuffer';
  recados.onopen=()=>{if(minha!=vez)return;ligado=true;tentou=0;medidas=[];forca=4;ouvi=performance.now();verRede();recados.send('{"k":"oi"}');if(!dentro)return;ola();estado('Conectado');dica()};
- recados.onmessage=e=>{let o;try{o=JSON.parse(e.data)}catch{return}ouvi=performance.now();if(o.k=='eco'){eco=performance.now()-o.t;medirSinal(eco,o.b);dica()}else if(o.k=='gente'){chegouGente(o.lista);$('abremouse').hidden=!o.rato}else if(o.k=='vol'){if(performance.now()-mexi>900)verVol(o.v)}else if(o.k=='vez')mostrarVez(o);else if(o.k=='tchau'){fecharMouse();dentro=false;desligarMic();vez++;c.close();ligado=false;aviso('Você saiu da roda','<p>Quem está no computador tirou este celular. Pra voltar, toque aqui embaixo.</p>','Voltar a cantar',()=>{telaEntrar();conectar()})}};
+ recados.onmessage=e=>{let o;try{o=JSON.parse(e.data)}catch{return}ouvi=performance.now();if(o.k=='eco'){eco=performance.now()-o.t;medirSinal(eco,o.b);dica()}else if(o.k=='gente'){chegouGente(o.lista);$('abremouse').hidden=!o.rato}else if(o.k=='vol'){if(performance.now()-mexi>900){verVol(o.v);if(o.auto!=null)verAuto(o.auto)}}else if(o.k=='mira'){campo=o.campo||null;$('mfaz').textContent=campo?'Escrever':'Clicar'}else if(o.k=='vez')mostrarVez(o);else if(o.k=='tchau'){fecharMouse();dentro=false;desligarMic();vez++;c.close();ligado=false;aviso('Você saiu da roda','<p>Quem está no computador tirou este celular. Pra voltar, toque aqui embaixo.</p>','Voltar a cantar',()=>{telaEntrar();conectar()})}};
  recados.onclose=()=>{if(minha==vez)cair()};c.onconnectionstatechange=()=>{if(minha==vez&&/failed|closed/.test(c.connectionState))cair()};
  try{await c.setLocalDescription(await c.createOffer());await c.setRemoteDescription({type:'answer',sdp:resposta(p)})}catch(x){console.error(x);cair();return}
  await espera(dentro?9000:5000);if(minha==vez&&!ligado)cair()};
@@ -86,34 +86,38 @@ setInterval(()=>{if(!ligado)return;if(performance.now()-ouvi>5000){cair();return
 setInterval(()=>{if(!dentro||recados?.readyState!='open')return;const f=fluxo?.getAudioTracks()[0],s=f?.stats,o=f?.getSettings?.()||{};recados.send(JSON.stringify({k:'aparelho',a:{direto,mic:s&&Math.round(s.averageLatency??s.latency),perdidos:s&&s.totalFrames-s.deliveredFrames,pedido:o.latency,base:ctx&&Math.round((ctx.baseLatency||0)*1e3),ida:Math.round(eco),nav:(navigator.userAgent.match(/iPhone|iPad|Android [\d.]+;[^)]*/)||['outro'])[0].slice(0,40)}}))},10000);
 
 // --- o celular como mouse: aponta pra tela, e a seta segue o movimento da mao. Enquanto isso o microfone fica calado
-let mouse=false,canalRato=null,pos=[.5,.5],nRato=0,base=null,angulo=null,sentiu=0,mandei=0,rastro=[],preso=false,pressao=null,tAng=0,suave=[0,0];
+let campo=null,mouse=false,canalRato=null,pos=[.5,.5],nRato=0,base=null,angulo=null,sentiu=0,mandei=0,rastro=[],preso=false,pressao=null,tAng=0,suave=[0,0];
 const G=Math.PI/180,giro=(a,b,g)=>{const[A,B,C]=[a*G,b*G,g*G],ca=Math.cos(A),sa=Math.sin(A),cb=Math.cos(B),sb=Math.sin(B),cg=Math.cos(C),sg=Math.sin(C);return[[ca*cg-sa*sb*sg,-cb*sa,ca*sg+cg*sa*sb],[cg*sa+ca*sb*sg,ca*cb,sa*sg-ca*cg*sb],[-cb*sg,sb,cb*cg]]};
 const pro=(f,o={})=>{const r=JSON.stringify({k:'rato',f,...o});if(f=='mover'){if(canalRato?.readyState=='open'&&canalRato.bufferedAmount<4e3)canalRato.send(r)}else if(recados?.readyState=='open')recados.send(r)};
 const xy=p=>({x:+p[0].toFixed(5),y:+p[1].toFixed(5)});
 // na primeira medida vale o jeito que a pessoa esta segurando: dali em diante so conta quanto virou, para os lados e para cima
 const andar=(dx,dy)=>{if(preso)return;pos=[Math.max(0,Math.min(1,pos[0]+dx)),Math.max(0,Math.min(1,pos[1]+dy))];const t=performance.now();rastro.push([t,...pos]);while(rastro.length>2&&t-rastro[0][0]>400)rastro.shift();if(t-mandei>13){mandei=t;pro('mover',{n:++nRato,...xy(pos)})}};
-const virou=e=>{if(!mouse||e.alpha==null||e.beta==null)return;const R=giro(e.alpha,e.beta,e.gamma||0),t=performance.now();if(!sentiu)$('mdica').textContent='Aponte pra tela e mexa o celular.';sentiu=t;
+const virou=e=>{if(!mouse||e.alpha==null||e.beta==null)return;const R=giro(e.alpha,e.beta,e.gamma||0),t=performance.now();if(!sentiu){$('mdica').textContent='Aponte pra tela e mexa o celular.';$('mouse').classList.remove('dedo')}sentiu=t;
  if(!base){let x=R[0][1]-R[0][2],y=R[1][1]-R[1][2];const m=Math.hypot(x,y)||1;x/=m;y/=m;base=[0,1,2].map(i=>R[0][i]*x+R[1][i]*y);angulo=null}
  const w=R.map(l=>l[0]*base[0]+l[1]*base[1]+l[2]*base[2]),lado=Math.atan2(-w[0],w[1])/G,cima=Math.asin(Math.max(-1,Math.min(1,w[2])))/G;
  if(angulo){let dl=angulo[0]-lado;dl-=360*Math.round(dl/360);let dc=angulo[1]-cima;const dt=Math.max(4,Math.min(80,t-tAng))/1000;if(Math.abs(dl)>25||Math.abs(dc)>25)dl=dc=0;
   // devagar fica preciso, rapido atravessa a tela
-  suave=[suave[0]*.4+dl*.6,suave[1]*.4+dc*.6];const v=Math.hypot(...suave)/dt,k=Math.max(.5,Math.min(1.7,.5+v/55))/36;andar(suave[0]*k,suave[1]*k*16/9)}angulo=[lado,cima];tAng=t};
+  suave=[suave[0]*.4+dl*.6,suave[1]*.4+dc*.6];const v=Math.hypot(...suave)/dt,k=Math.max(.5,Math.min(1.5,.5+v/75))/50;andar(suave[0]*k,suave[1]*k*16/9)}angulo=[lado,cima];tAng=t};
 // primeiro o botao cresce e pergunta, para ninguem abrir sem querer no meio da musica. So depois toma quase a tela toda
 let painel='';const caixa=()=>{const m=$('mouse'),b=$('abremouse').getBoundingClientRect(),W=innerWidth,H=innerHeight,q=painel=='aberto'?[12,12,W-24,H-24,38]:painel=='pergunta'?(()=>{const w=Math.min(350,W-32),h=212;return[(W-w)/2,Math.max(16,Math.min(H-h-16,b.top+b.height/2-h/2)),w,h,34]})():[b.left,b.top,b.width,b.height,31];['left','top','width','height','borderRadius'].forEach((k,i)=>m.style[k]=q[i]+'px')};
 addEventListener('resize',()=>painel&&caixa());
-const porPainel=x=>{const m=$('mouse'),abrindo=!painel&&x;if(abrindo){m.hidden=$('veu').hidden=false;caixa();void m.offsetWidth}painel=x;m.dataset.fase=x;caixa();$('mpergunta').hidden=x!='pergunta';$('maberto').hidden=x!='aberto';$('veu').classList.toggle('sim',!!x);if(!x)setTimeout(()=>{if(!painel)m.hidden=$('veu').hidden=true},calmo?0:300)};
+const porPainel=x=>{const m=$('mouse'),abrindo=!painel&&x;if(abrindo){m.hidden=$('veu').hidden=false;caixa();void m.offsetWidth}painel=x;m.dataset.fase=x;caixa();$('mpergunta').hidden=x!='pergunta';$('maberto').hidden=x!='aberto';$('mescreve').hidden=true;$('veu').classList.toggle('sim',!!x);if(!x)setTimeout(()=>{if(!painel)m.hidden=$('veu').hidden=true},calmo?0:300)};
 $('abremouse').onclick=()=>{if(!painel&&ligado){porPainel('pergunta');$('mnao').focus({focusVisible:false})}};$('mnao').onclick=$('veu').onclick=()=>{if(painel=='pergunta'){porPainel('');$('abremouse').focus({focusVisible:false})}};
 $('msim').onclick=async()=>{if(painel!='pergunta')return;const O=window.DeviceOrientationEvent;let pode=!!O;
  if(O?.requestPermission)try{pode=await O.requestPermission()=='granted'}catch{pode=false}
  if(!ligado||painel!='pergunta')return;mouse=true;ola();base=angulo=null;suave=[0,0];sentiu=0;rastro=[];pos=[.5,.5];preso=false;porPainel('aberto');$('mdica').textContent='Aponte pra tela e mexa o celular.';navigator.vibrate?.(25);
  if(!canalRato||canalRato.readyState!='open')canalRato=con.createDataChannel('rato',{ordered:false,maxRetransmits:0});pro('aqui',xy(pos));
  addEventListener('deviceorientation',virou);setTimeout(()=>{if(mouse&&!sentiu){$('mdica').textContent='Este celular não liberou o sensor de movimento. Arraste o dedo no botão pra mexer a seta.';$('mouse').classList.add('dedo')}},pode?1500:300)};
+// a seta clicou num campo de texto: o teclado e o daqui. O iPhone so abre o teclado se o foco vier no proprio toque
+const escrever=()=>{const m=$('mtexto');preso=true;$('maberto').hidden=true;$('mescreve').hidden=false;$('mcampo').textContent=campo.r;m.value=campo.v||'';m.focus();m.setSelectionRange(m.value.length,m.value.length)};
+const parouEscrever=()=>{$('mtexto').blur();$('mescreve').hidden=true;$('maberto').hidden=painel!='aberto';pressao=null;base=angulo=null;preso=false};
+$('mtexto').oninput=()=>pro('texto',{v:$('mtexto').value});$('mfecha').onclick=parouEscrever;$('mescreve').onsubmit=e=>{e.preventDefault();pro('texto',{v:$('mtexto').value});pro('enter');navigator.vibrate?.(18);parouEscrever()};$('clica').onclick=()=>{if(!$('mescreve').hidden)$('mtexto').focus()};
 const fecharMouse=()=>{if(painel)porPainel('');if(!mouse)return;mouse=false;pressao=null;removeEventListener('deviceorientation',virou);pro('fim');$('mouse').classList.remove('dedo');ola();dica()};
 $('fechamouse').onclick=fecharMouse;$('mmeio').onclick=()=>{pos=[.5,.5];rastro=[];pro('aqui',xy(pos))};addEventListener('keydown',e=>{if(e.key=='Escape')fecharMouse()});setInterval(()=>mouse&&pro('aqui'),2000);
 // apertar balanca o celular: a seta para onde estava um instante antes do dedo encostar
 $('clica').onpointerdown=e=>{if(pressao)return;$('clica').setPointerCapture(e.pointerId);const t=performance.now(),a=rastro.findLast(r=>t-r[0]>=70);if(a&&sentiu)pos=[a[1],a[2]];preso=!!sentiu;pressao={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,andou:false};$('clica').classList.add('dentro');pro('aqui',xy(pos))};
 $('clica').onpointermove=e=>{const p=pressao;if(!p||e.pointerId!=p.id)return;if(!p.andou&&Math.hypot(e.clientX-p.x0,e.clientY-p.y0)<12)return;p.andou=true;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;if(sentiu)pro('rola',{dy:-dy/innerHeight});else andar(dx/innerWidth*1.4,dy/innerWidth*1.4*16/9)};
-const soltou=e=>{const p=pressao;if(!p||e.pointerId!=p.id)return;pressao=null;$('clica').classList.remove('dentro');if(!p.andou&&e.type=='pointerup'){pro('clique',xy(pos));navigator.vibrate?.(18)}setTimeout(()=>{if(!pressao)preso=false},60)};$('clica').onpointerup=$('clica').onpointercancel=soltou;$('clica').oncontextmenu=e=>e.preventDefault();
+const soltou=e=>{const p=pressao;if(!p||e.pointerId!=p.id)return;pressao=null;$('clica').classList.remove('dentro');if(!p.andou&&e.type=='pointerup'){pro('clique',xy(pos));navigator.vibrate?.(18);if(campo)escrever()}setTimeout(()=>{if(!pressao&&$('mescreve').hidden)preso=false},60)};$('clica').onpointerup=$('clica').onpointercancel=soltou;$('clica').oncontextmenu=e=>e.preventDefault();
 $('clica').onkeydown=e=>{if((e.key=='Enter'||e.key==' ')&&!e.repeat)pro('clique',xy(pos))};
 
 // --- a tela

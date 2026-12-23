@@ -239,7 +239,7 @@ class Celular:
         elif k == "rato" and self.id:
             self.rato(o)
         elif k == "vol" and self.id:
-            self.casa.dizer(dict(k="vol", id=self.id, v=max(0.0, min(1.0, float(o.get("v") or 0)))))
+            self.casa.dizer(dict(k="vol", id=self.id, auto=bool(o.get("auto")), v=max(0.0, min(1.0, float(o.get("v") or 0)))))
         elif k == "ola":
             novo = self.id is None
             i = re.sub(r"\W", "", str(o.get("id") or ""))[:16]
@@ -257,13 +257,15 @@ class Celular:
     def rato(self, o):
         """O celular como mouse: onde a seta esta (0 a 1 da tela), um clique, ou rolar a pagina."""
         f = o.get("f")
-        if f not in ("mover", "clique", "rola", "aqui", "fim"):
+        if f not in ("mover", "clique", "rola", "aqui", "fim", "texto", "enter"):
             return
         try:
             lim = lambda v, a: max(a, min(1.0, float(v)))
             r = dict(k="rato", id=self.id, f=f)
             if o.get("x") is not None:
                 r.update(x=round(lim(o["x"], 0.0), 5), y=round(lim(o["y"], 0.0), 5))
+            if f == "texto":
+                r["v"] = str(o["v"])[:300]
             if f == "mover":
                 r["n"] = int(o["n"])
             if f == "rola":

@@ -1,6 +1,7 @@
 """Servidor local do Desafina: so atende este computador."""
 import asyncio
 import json
+import math
 import os
 import re
 import secrets
@@ -49,7 +50,7 @@ class App:
         for a in dados.glob("pacote-*.tmp"):
             a.unlink(missing_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, manuais=[], chega={}, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
         if lido and "auto" not in lido:             # quem usava o do meio passa para o automatico, que comeca no menor delay
@@ -82,7 +83,7 @@ class App:
         self.acabou = self.viu_janela = False
         self.ajustando = False
         self.celulares, self.hub, self.convite, self.trava_hub = [], None, None, asyncio.Lock()
-        self.quem_batalha, self.vez_dita = [], {}
+        self.quem_batalha, self.vez_dita, self.acertados = [], {}, set()
         self.medidas, self.medidas_antes, self.aparelhos, self.wifi = {}, {}, {}, ""
         (dados / "celulares.json").unlink(missing_ok=True)
         self.quais = []             # os microfones da musica que esta tocando
@@ -581,8 +582,12 @@ class App:
         mics = [self.mic_de(x) for x in nomes] if nomes else [
             dict(entrada=self.cfg["entrada"], modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])]
         quais = nomes or [self.nome_principal()]
+        mudou = [self.automatico(x) for x in quais]
         for m, x in zip(mics, quais):
             m["vol"] = self.vol_de(x)
+        self.acertados = set()
+        if any(mudou):
+            await self.mandar(self.estado())
         batalha = [int(x) for x in d.get("batalha") or []][:4]
         if any(not 0 <= x < len(mics) for x in batalha):
             return erro("Não consegui dividir os microfones da batalha. Volte e tente de novo.")
@@ -618,13 +623,71 @@ class App:
         if self.principal(nome):
             return dict(entrada=nome, modo=self.cfg["modo"], ganho=self.cfg["ganho_mic"])
         m = self.cfg["mics"].get(" ".join(nome.split()), {})
-        return dict(entrada=nome, modo=m.get("modo"), ganho=m.get("ganho", GANHO_CELULAR if nome.startswith("Celular de ") else 1.0))
+        return dict(entrada=nome, modo=m.get("modo"), ganho=m.get("ganho", self.ganho_celular(nome) if nome.startswith("Celular de ") else 1.0))
+
+    def ganho_celular(self, nome):
+        """Antes da primeira musica: o iPhone manda a voz bem baixa, e o Android ja manda forte."""
+        i = next((c["id"] for c in self.celulares if c["mic"] == " ".join(nome.split())), None)
+        nav = str(self.aparelhos.get(i) or "")
+        return 8.0 if "iPhone" in nav or "iPad" in nav else 2.0 if "Android" in nav else GANHO_CELULAR
 
     def ajuste_de(self, nome):
         """O que ja foi feito neste microfone: delay medido (ms) e volume calibrado."""
         m = self.mic_de(nome)
         g = m["modo"] or {}
         return dict(ms=audio.tempo_na_folga(g, self.cfg["folga"]) if g.get("tempos") else g.get("ms"), calibrado=m["ganho"] != 1.0)
+
+    def volume_auto(self, nome):
+        """O volume que poe esta voz um pouco acima da musica, do jeito que ela esta agora. Ninguem mais comeca no maximo."""
+        chega, celular = self.cfg["chega"].get(nome), nome.startswith("Celular de ")
+        pico = min(0.95, max(0.05, chega * self.mic_de(nome)["ganho"])) if chega else 0.5 if celular else 0.45
+        musica = 10 ** ((-11 + 40 * math.log10(max(0.15, self.cfg["volumes"]["musica"])) + 3) / 20)       # a musica toca a -11 dB
+        return round(max(0.25, min(1.0, (musica / (4 * 0.3 * pico)) ** 0.5)), 2)
+
+    def automatico(self, nome):
+        """Acerta o volume deste microfone, se a pessoa nao escolheu um. Devolve se mudou."""
+        nome = " ".join(nome.split())
+        if not nome or nome in self.cfg["manuais"]:
+            return False
+        v, antes = self.volume_auto(nome), self.cfg["vozes"].get(nome)
+        if antes is not None and abs(v - antes) < 0.02:
+            return False
+        self.por_volume(nome, v)
+        self.contar_volume(nome)
+        return True
+
+    def contar_volume(self, nome):
+        for c in self.celulares:
+            if c["mic"] == nome:
+                self.pedir_hub(dict(k="recado", id=c["id"], o=dict(k="vol", v=self.vol_de(nome), auto=nome not in self.cfg["manuais"])))
+
+    def escolheu_volume(self, nome, v=None):
+        """A pessoa mexeu: vale o dela, ate pedir o automatico de novo (v=None)."""
+        if v is None:
+            self.cfg["manuais"] = [x for x in self.cfg["manuais"] if x != nome]
+            self.automatico(nome)
+        else:
+            if nome not in self.cfg["manuais"]:
+                self.cfg["manuais"].append(nome)
+            self.por_volume(nome, v)
+
+    def primeiro_ajuste(self):
+        """Uma vez por musica, com os primeiros segundos de canto: agora se sabe quao forte cada um chega de verdade."""
+        s, mudou = self.sessao, False
+        if not s:
+            return
+        for k, c in enumerate(s.cantores):
+            if k in self.acertados or k >= len(self.quais):
+                continue
+            v = [p for p, canta in list(c.segundos) if canta]
+            if len(v) >= 4:
+                self.acertados.add(k)
+                self.cfg["chega"][self.quais[k]] = round(sorted(v)[len(v) // 2], 4)
+                if self.automatico(self.quais[k]):
+                    mudou = True
+                    self.anotar(f"volume automatico de {self.quais[k]}: {self.vol_de(self.quais[k]):.2f}")
+        if mudou:
+            asyncio.ensure_future(self.mandar(self.estado()))
 
     def por_volume(self, nome, v):
         """Cada microfone tem o seu volume, que muda na hora mesmo com a musica tocando."""
@@ -678,7 +741,9 @@ class App:
             elif o["k"] == "vol":
                 nome = next((c["mic"] for c in self.celulares if c["id"] == o["id"]), None)
                 if nome:
-                    self.por_volume(nome, o["v"])
+                    self.escolheu_volume(nome, None if o.get("auto") else o["v"])
+                    if o.get("auto"):
+                        self.contar_volume(nome)
                     self.salvar_cfg()
             elif o["k"] == "medidas":
                 self.medidas, self.aparelhos = o["m"], o.get("a") or {}
@@ -699,7 +764,8 @@ class App:
         for i, velho in antes.items():          # trocou de nome: a medida e o volume vao junto
             novo = agora.get(i, velho)
             if novo != velho:
-                for onde in (self.cfg["mics"], self.cfg["vozes"]):
+                self.cfg["manuais"] = [novo if x == velho else x for x in self.cfg["manuais"]]
+                for onde in (self.cfg["mics"], self.cfg["vozes"], self.cfg["chega"]):
                     if velho in onde:
                         onde[novo] = onde.pop(velho)
                 if audio.nome_igual(self.cfg["entrada"], velho):
@@ -709,13 +775,16 @@ class App:
                 self.salvar_cfg()
         self.celulares = lista
         for i in agora.keys() - antes.keys():
-            self.cfg["vozes"].setdefault(agora[i], self.vol_de(agora[i]))         # o mesmo volume na tela do PC e na dele
-            self.pedir_hub(dict(k="recado", id=i, o=dict(k="vol", v=self.vol_de(agora[i]))))
+            self.automatico(agora[i])
+            self.contar_volume(agora[i])            # o mesmo volume na tela do PC e na dele
         self.contar_gente()
 
     async def celular(self, req):
         """O QR para um celular entrar, ou tira um que ja entrou."""
         d = await req.json()
+        if "mira" in d:            # a seta esta em cima de um campo de texto: o celular ja prepara o teclado
+            self.pedir_hub(dict(k="recado", id=str(d.get("id")), o=dict(k="mira", campo=d["mira"])))
+            return web.json_response({})
         if d.get("tirar"):
             self.pedir_hub(dict(k="tirar", id=str(d["tirar"])))
             return web.json_response({})
@@ -748,7 +817,7 @@ class App:
     def ajustes(self):
         """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
         pr = self.nome_principal()
-        return dict(principal=pr, vozes=self.cfg["vozes"], celulares=self.celulares, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
+        return dict(principal=pr, vozes=self.cfg["vozes"], manuais=self.cfg["manuais"], celulares=self.celulares, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
             "": dict(ms=None, calibrado=self.cfg["ganho_mic"] != 1.0), **{n: self.ajuste_de(n) for n in self.cfg["mics"]}})
 
     def guardar_mic(self, nome, **o):
@@ -818,6 +887,7 @@ class App:
     def do_motor(self, i, o):
         if o["k"] == "t":
             self.dizer_vez(o["t"])
+            self.primeiro_ajuste()
         elif getattr(self, "vez_dita", None):
             for c in self.vez_dita:
                 self.pedir_hub(dict(k="recado", id=c, o=dict(k="vez", v="")))
@@ -841,6 +911,9 @@ class App:
 
     def anotar_celulares(self, costuma):
         """Ao fim da musica: o que chegou de cada celular, e o volume dele acertado para a proxima. Nunca no meio de uma."""
+        for nome, x in zip(self.quais, costuma):
+            if nome and x and x > 0.005:
+                self.cfg["chega"][nome] = round(x, 4)
         for c in self.celulares:
             if c["mic"] in self.quais:
                 k, g = self.quais.index(c["mic"]), self.mic_de(c["mic"])["ganho"]
@@ -971,6 +1044,11 @@ class App:
         d = await req.json()
         if "pc" in d:
             self.pc.mudar(d["pc"])
+        if d.get("auto"):
+            self.escolheu_volume(" ".join(str(d["auto"]).split()))
+            self.salvar_cfg()
+            await self.mandar(self.estado())
+            return web.json_response({})
         for k in ("mic", "musica", "guia"):
             if k in d:
                 v = max(0.0, min(1.0, float(d[k])))
@@ -978,10 +1056,8 @@ class App:
                 if not nome:
                     self.cfg["volumes"][k] = v
                     continue
-                self.por_volume(nome, v)
-                for c in self.celulares:
-                    if c["mic"] == nome:
-                        self.pedir_hub(dict(k="recado", id=c["id"], o=dict(k="vol", v=v)))
+                self.escolheu_volume(nome, v)
+                self.contar_volume(nome)
         self.salvar_cfg()
         return web.json_response({})
 
