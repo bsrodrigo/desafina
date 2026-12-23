@@ -2,7 +2,23 @@
 import collections
 
 import numpy as np
-from scipy.signal import butter, lfilter, sosfilt
+from scipy.signal import butter, sosfilt
+
+try:        # a mesma conta do sosfilt, sem as conferencias dele, que demoram mais do que a conta
+    from scipy.signal._sosfilt import _sosfilt
+    _sosfilt(np.array([[1., 0, 0, 1, 0, 0]]), np.zeros((1, 8)), np.zeros((1, 1, 2)))
+except Exception:
+    _sosfilt = None
+
+
+def filtrar(sos, x, z):
+    """Filtro em cascata que continua de onde parou. z guarda onde e muda aqui mesmo."""
+    if _sosfilt is None:
+        y, z[:] = sosfilt(sos, x, zi=z)
+        return y
+    y = np.array(x, np.float64, ndmin=2)
+    _sosfilt(sos, y, z[None])
+    return y[0]
 
 N = 1024            # janela de analise (so olha para tras, por isso nao atrasa)
 TAPS = 192          # tamanho do filtro que limpa a voz
@@ -58,14 +74,17 @@ class Microfone:
     FAIXAS = 26
     CHAO = 0.07         # o que resta de uma faixa so com ruido; tirar tudo deixa a voz com som de agua
 
-    def __init__(self, taxa, q, desvio_hz=5.0, juntos=1):
-        """juntos: quantos microfones estao abertos na mesma caixa."""
+    def __init__(self, taxa, q, desvio_hz=5.0, juntos=1, caixa=None):
+        """juntos: quantos microfones estao abertos na mesma caixa. caixa: outro microfone, que ja ouviu o que ela tocou."""
+        self.caixa = caixa
         self.juntos = juntos
         self.tocas = collections.deque(maxlen=max(1, int(0.07 * taxa / (q * (2 if q < 200 else 1)))))
         self.taxa, self.q, self.desvio = taxa, q, desvio_hz
         self.sos = butter(2, 100, "highpass", fs=taxa, output="sos")
         self.zs = np.zeros((self.sos.shape[0], 2))
-        self.za, self.zb = [np.zeros(2) for _ in self.A], [np.zeros(2) for _ in self.B]
+        # os passa-tudo em cascata numa chamada so: com varios microfones, cada chamada pesa
+        self.sa, self.sb = (np.array([[c * c, 0, -1, 1, 0, -c * c] for c in x]) for x in (self.A, self.B))
+        self.za, self.zb = np.zeros((len(self.A), 2)), np.zeros((len(self.B), 2))
         self.ultimo = self.fase = self.porta = 0.0
         self.buf, self.saiu, self.musica = np.zeros(N + q), np.zeros(N + q), np.zeros(N + q)
         t = np.arange(N) / N                    # janela inclinada para o som mais novo: reage rapido
@@ -103,17 +122,13 @@ class Microfone:
 
     def tocou(self, y, musica=None):
         """O bloco que acabou de sair na caixa, e a parte dele que e so musica."""
+        if self.caixa:
+            return
         q = self.q
         self.saiu[:-q] = self.saiu[q:].copy()
         self.saiu[-q:] = y
         self.musica[:-q] = self.musica[q:].copy()
         self.musica[-q:] = y if musica is None else musica
-
-    @staticmethod
-    def _passa_tudo(x, coefs, zs):
-        for i, c in enumerate(coefs):
-            x, zs[i] = lfilter([c * c, 0, -1], [1, 0, -c * c], x, zi=zs[i])
-        return x
 
     def _minimo_de_fase(self, g):
         """Filtro curto com esse ganho por frequencia e sem atraso."""
@@ -125,7 +140,7 @@ class Microfone:
     def processar(self, x, volume, pc=1.0, cantando=True):
         """volume: do microfone para a soma; pc: o que ainda vem depois (volume do PC); cantando: e hora de cantar."""
         q, dt = self.q, self.q / self.taxa
-        x, self.zs = sosfilt(self.sos, x, zi=self.zs)
+        x = filtrar(self.sos, x, self.zs)
         self.buf[:-q] = self.buf[q:].copy()
         self.buf[-q:] = x
         # em bloco pequeno, a analise (a parte pesada) e feita um bloco sim, um nao: 5 ms ainda e rapido
@@ -143,7 +158,7 @@ class Microfone:
         nova = self.porta + float(np.clip(self.aberta - self.porta, -dt / 0.15, dt / 0.004))
         x *= np.linspace(self.porta, nova, q)
         self.porta = nova
-        a, b = self._passa_tudo(x, self.A, self.za), self._passa_tudo(x, self.B, self.zb)
+        a, b = filtrar(self.sa, x, self.za), filtrar(self.sb, x, self.zb)
         a, self.ultimo = np.concatenate(([self.ultimo], a[:-1])), float(a[-1])
         f = self.fase + 2 * np.pi * self.desvio * np.arange(q) / self.taxa
         self.fase = (self.fase + 2 * np.pi * self.desvio * q / self.taxa) % (2 * np.pi)
@@ -158,8 +173,11 @@ class Microfone:
         p = self._faixas(self.buf)
         self.p += (p - self.p) * (1 - np.exp(-dt / np.where(p > self.p, 0.003, 0.02)))
         # o que a caixa tocou agora ha pouco: o maior dos ultimos instantes, porque o atraso e o eco da sala variam
-        self.toca = np.maximum(self._faixas(self.saiu), self.toca * np.exp(-dt / 0.07))
-        self.toca_mus = np.maximum(self._faixas(self.musica), self.toca_mus * np.exp(-dt / 0.07))
+        if self.caixa:
+            self.toca, self.toca_mus = self.caixa.toca, self.caixa.toca_mus
+        else:
+            self.toca = np.maximum(self._faixas(self.saiu), self.toca * np.exp(-dt / 0.07))
+            self.toca_mus = np.maximum(self._faixas(self.musica), self.toca_mus * np.exp(-dt / 0.07))
         # vazamento de cada faixa: o menor valor de microfone/caixa. Desce na hora, sobe devagar (a voz nao engana)
         self.lento += (p - self.lento) * (1 - np.exp(-dt / 0.04))
         toca = self.toca

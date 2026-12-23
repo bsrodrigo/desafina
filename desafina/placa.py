@@ -187,7 +187,9 @@ class Tocador:
             inicio = relogio()
             fs = self.filtros
             if fs is None or fs[0].q != q:
-                fs = [microfone.Microfone(taxa, q, juntos=len(mics)) for _ in mics]
+                fs = []
+                for _ in mics:
+                    fs.append(microfone.Microfone(taxa, q, juntos=len(mics), caixa=fs[0] if fs else None))
                 for f, x in zip(fs, mics):
                     f.foco.voz = x["voz"]
                 self.filtros = fs
