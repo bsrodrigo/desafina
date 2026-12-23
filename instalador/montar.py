@@ -13,7 +13,7 @@ from pathlib import Path
 AQUI = Path(__file__).parent
 RAIZ = AQUI.parent
 PACOTES = ["sounddevice>=0.5", "pycaw>=20251023", "numpy", "scipy", "soundfile", "aiohttp", "onnxruntime-directml",
-           "imageio-ffmpeg", "yt-dlp[default]", "deno"]
+           "imageio-ffmpeg", "yt-dlp[default]", "deno", "cryptography", "pyOpenSSL", "google-crc32c", "pyee", "segno"]
 FORA = re.compile(r"^(sympy|mpmath|pip)-")         # o onnxruntime so usa os dois primeiros em ferramentas de conversao
 
 
