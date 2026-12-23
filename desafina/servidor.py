@@ -611,6 +611,8 @@ class App:
             self.quem_batalha, self.vez_dita = [str(x)[:24] for x in d.get("gente") or []][:4], {}
             self.tocando, self.quais = i, [" ".join(x.split()) for x in quais]
             self.medidas_antes = self.medidas
+            if self.celulares:          # comecou: todo celular larga o mouse e volta a ser microfone
+                self.pedir_hub(dict(k="recado", o=dict(k="canta")))
             self.cantando.touch()
             self.vezes[i] = self.vezes.get(i, 0) + 1
             self.gravar("vezes.json", self.vezes)

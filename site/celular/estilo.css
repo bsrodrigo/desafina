@@ -78,3 +78,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 #clica{position:relative}#clica .vai{position:absolute;left:50%;width:40px;height:20px;margin-left:-20px;fill:none;stroke:currentColor;stroke-width:3.500;stroke-linecap:round;stroke-linejoin:round;opacity:.6}#clica .cima1{top:18px}#clica .baixo1{bottom:18px}#mouse.dedo .vai{display:none}
 #mouse .mrola{color:#fff;font-size:17px;line-height:1.4;max-width:26ch;text-wrap:balance}
 #mescreve{height:100%;padding:26px 18px;display:grid;gap:14px;align-content:start;text-align:left}#mescreve label{font-weight:700;font-size:20px;line-height:1.25}#mescreve input{width:100%;min-height:62px;padding:0 22px;border:0;border-radius:31px;background:#ffffff1c;font-size:20px;font-weight:600;user-select:text;-webkit-user-select:text}#mescreve div{display:grid;grid-template-columns:1fr 1.35fr;gap:10px}#mescreve button{min-height:58px;padding:0 10px}
+
+/* no mouse, o circulo fica embaixo, no alcance do dedao */
+#maberto{justify-content:flex-start;padding-bottom:max(34px,calc(env(safe-area-inset-bottom) + 22px))}#mouse .meio{flex:1;width:100%;align-content:end;gap:clamp(10px,2.4dvh,20px)}#mouse #clica{margin-top:14px;margin-bottom:8px}#maberto>#fechamouse{min-height:58px;max-width:none}
