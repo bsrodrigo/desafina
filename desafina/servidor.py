@@ -600,7 +600,7 @@ class App:
                 laco.call_soon_threadsafe(self.do_motor, i, o)
 
             def abrir():
-                return motor.Sessao(p, mics, self.cfg["saida"], self.cfg["volumes"], avisar, self.anotar, self.pc, self.cfg["folga"],
+                return motor.Sessao(p, mics, self.cfg["saida"], self.cfg["volumes"], avisar, self.anotar, self.pc, self.folga_de(len(mics)),
                                      batalha=batalha)
             self.ultima = None
             self.cfg["volumes"]["guia"] = 0.0
@@ -918,17 +918,23 @@ class App:
                 self.rever_folga(o["falhas"], o["quanto"] >= 0.5)
         asyncio.ensure_future(self.mandar(o))
 
+    def folga_de(self, quantos):
+        """Com dois microfones ou mais, o menor delay de todos nao da conta: a musica engasga centenas de vezes."""
+        self.varios = quantos > 1
+        return max(1, self.cfg["folga"]) if self.varios and self.cfg["auto"] else self.cfg["folga"]
+
     def rever_folga(self, falhas, inteira=False):
         """No automatico: comeca no menor delay. Se o som engasgou, a proxima musica ganha um pouco de folga.
 
         Um engasgo pode ter sido so o Windows ocupado naquela hora: depois de algumas musicas sem falha, tenta o menor delay de
         novo. Se engasgar outra vez, espera o dobro para tentar."""
-        if self.cfg["auto"] and self.cfg["folga"] == 1 and falhas > 10:
+        varios = getattr(self, "varios", False)
+        if self.cfg["auto"] and (self.cfg["folga"] == 1 or varios and self.cfg["folga"] == 0) and falhas > 10:
             self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 2, 0, min(64, self.cfg["paciencia"] * 2)
             self.anotar(f"o som falhou {falhas} vezes: a proxima musica vai com a folga maior")
             self.salvar_cfg()
             return
-        if self.cfg["auto"] and self.cfg["folga"] >= 1:
+        if self.cfg["auto"] and self.cfg["folga"] >= (2 if varios else 1):
             if falhas > 2:
                 self.cfg["calmas"] = 0
             elif inteira:
@@ -937,7 +943,7 @@ class App:
                     self.cfg["folga"], self.cfg["calmas"] = self.cfg["folga"] - 1, 0
                     self.anotar("som sem falhas faz tempo: a proxima musica tenta um delay menor")
             self.salvar_cfg()
-        if self.cfg["auto"] and self.cfg["folga"] == 0 and falhas > 3:
+        if self.cfg["auto"] and self.cfg["folga"] == 0 and falhas > 3 and not varios:
             self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 1, 0, min(64, self.cfg["paciencia"] * 2)
             self.salvar_cfg()
             self.anotar(f"o som falhou {falhas} vezes no menor delay: a proxima musica vai com mais folga")
