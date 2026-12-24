@@ -1,8 +1,8 @@
 "use strict";
 // Animacoes do jogo: cortina no comeco e no fim da musica, sorteio, chamada da vez, confete e entrada das telas.
-// Nada aqui segura o jogo: com "menos movimento" ligado no Windows, tudo passa direto.
+// Nada aqui segura o jogo: com as animacoes desligadas no menu, tudo passa direto.
 window.Festa=(()=>{
-const calmo=matchMedia('(prefers-reduced-motion:reduce)').matches,espera=ms=>new Promise(f=>setTimeout(f,ms)),LARANJA='#ff7a1a',CORES=['#ff7a1a','#ffd23f','#27dcc3','#ff4d78','#3ea6ff','#f4f6fb'];
+const calmo=!!window.CALMO,espera=ms=>new Promise(f=>setTimeout(f,ms)),LARANJA='#ff7a1a',CORES=['#ff7a1a','#ffd23f','#27dcc3','#ff4d78','#3ea6ff','#f4f6fb'];
 const nota=(...a)=>window.Desafina?.nota?.(...a),feito=a=>a.finished.catch(()=>{});
 const pos=(cls,html,pai=document.body)=>{const d=document.createElement('div');d.className=cls;d.innerHTML=html;pai.append(d);return d};
 // --- pedacinhos: barrinhas de nota, como as da musica, nas cores da marca
@@ -24,7 +24,7 @@ const fecha=async({cores=[LARANJA],rostos='',titulo='',sub=''}={})=>{if(calmo)re
 const abre=async(minimo=0)=>{const c=cort;if(!c)return;cort=null;await espera(Math.max(0,minimo-(performance.now()-desde)));c.style.pointerEvents='none';feito(c.querySelector('.cartaz').animate([{opacity:1,transform:'none'},{opacity:0,transform:'scale(1.25)'}],{duration:260,fill:'forwards'}));
  await Promise.all([...c.querySelectorAll('.pano')].map(x=>feito(x.animate([{transform:'none'},{transform:`translateX(${x.classList.contains('pe')?-104:104}%)`}],{duration:560,delay:90,easing:'cubic-bezier(.6,0,.3,1)',fill:'forwards'}))));c.remove()};
 // --- sorteio: os rostos rodam em cada vaga e vao parando um a um. Clicar pula
-const sorteio=async(titulo,duelos,rosto,cor)=>{if(calmo)return;const todos=duelos.flat();if(todos.length<3)return;const d=pos('sorteio',`<h1></h1><div class="vagas">${duelos.map(x=>`<div class="par">${x.map(()=>'<div class="vaga"><span></span><b>?</b></div>').join('<em>x</em>')}</div>`).join('')}</div>`);d.querySelector('h1').textContent=titulo;const vs=[...d.querySelectorAll('.vaga')],presa=new Set();let pula=false;d.onclick=()=>pula=true;
+const sorteio=async(titulo,duelos,rosto,cor)=>{if(calmo)return;const todos=duelos.flat();if(todos.length<2)return;const d=pos('sorteio',`<h1></h1><div class="vagas">${duelos.map(x=>`<div class="par">${x.map(()=>'<div class="vaga"><span></span><b>?</b></div>').join('<em>x</em>')}</div>`).join('')}</div>`);d.querySelector('h1').textContent=titulo;const vs=[...d.querySelectorAll('.vaga')],presa=new Set();let pula=false;d.onclick=()=>pula=true;
  const roda=()=>vs.forEach((v,i)=>{if(!presa.has(i))v.firstChild.innerHTML=rosto(todos[Math.floor(Math.random()*todos.length)])});roda();const gira=setInterval(()=>{roda();nota(700+Math.random()*250,0,.03,.022)},75);await espera(700);const passo=Math.min(430,3000/todos.length);
  for(let i=0;i<todos.length;i++){if(!pula)await espera(passo);presa.add(i);const v=vs[i],q=todos[i];v.style.setProperty('--c',cor(q));v.classList.add('presa');v.firstChild.innerHTML=rosto(q);v.lastChild.textContent=q.nome;if(!pula)nota(330*2**(i/7),0,.22,.12)}
  clearInterval(gira);await espera(pula?250:900);await feito(d.animate([{opacity:1},{opacity:0}],{duration:220,fill:'forwards'}));d.remove()};

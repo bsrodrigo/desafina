@@ -1,7 +1,7 @@
 "use strict";
 // A abertura do Desafina, usada no app, no site e no celular: o D cai, canta as letras, o microfone desafina e volta.
 // No compasso de sons/abertura.wav. Quem mexer aqui, copie para site/abertura.js
-{const calmo=matchMedia('(prefers-reduced-motion:reduce)').matches,feito=a=>a.finished.catch(()=>{});
+{const calmo=!!window.CALMO,feito=a=>a.finished.catch(()=>{});
 const ESTILO='<style>#abertura{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:#070b14;cursor:pointer;overflow:hidden}#abertura .luzona{position:absolute;left:50%;top:50%;width:90vmax;height:90vmax;margin:-45vmax;border-radius:50%;background:radial-gradient(circle,#ff7a1a66,#ff7a1a1f 38%,transparent 62%);opacity:0}#abertura svg{stroke:none;position:relative;width:min(84vw,1100px);overflow:visible}#abertura svg g{transform-box:fill-box;transform-origin:50% 100%}#abertura .gota{position:absolute;width:26px;height:9px;border-radius:9px}</style>';
 // confete simples, para onde nao existe o do app
 const chuva=()=>{const d=document.getElementById('abertura');if(!d)return;const W=innerWidth,H=innerHeight;for(let i=0;i<54;i++){const e=document.createElement('i'),lado=i%2,s=lado?-1:1;e.className='gota';e.style.background=['#ff7a1a','#ffd23f','#27dcc3','#ff4d78','#3ea6ff','#f4f6fb'][i%6];e.style.left=lado?'100%':'-26px';e.style.top='82%';d.append(e);const x=s*W*(.12+Math.random()*.75),y=-H*(.25+Math.random()*.6),g=(Math.random()*4-2)*360;e.animate([{transform:'none',easing:'cubic-bezier(.1,.7,.4,1)'},{transform:`translate(${x*.75}px,${y}px) rotate(${g*.6}deg)`,offset:.4,easing:'cubic-bezier(.5,0,.9,.6)'},{transform:`translate(${x}px,${H*.4}px) rotate(${g}deg)`}],{duration:1500+Math.random()*900,fill:'both'})}};
