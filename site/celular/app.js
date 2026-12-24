@@ -45,13 +45,13 @@ $('volta').onclick=()=>{mexi=0;verAuto(true);if(recados?.readyState=='open')reca
 
 // --- o microfone, sem os tratamentos do celular: eles atrasam e estragam a voz cantada
 const PEDIDO={audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,latency:0}},parou=()=>{if(!$('palco').hidden)estado('O microfone parou. Toque aqui pra voltar.',true)};
-let ctx=null,fluxo=null,mudo=false,nivel=0,vivo=0;
+let ctx=null,fluxo=null,mudo=false,nivel=0,vivo=0,foram=0,saiu=0;
 const trabalho=`registerProcessor('voz',class extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(256);this.i=0;this.s=0}process(e,s){const c=e[0][0];if(!c)return true;for(let k=0;k<c.length;k++){const v=Math.max(-1,Math.min(1,c[k]));this.s+=v*v;this.b[this.i++]=v*32767;if(this.i==256){const b=this.b.slice();this.port.postMessage({b,n:Math.sqrt(this.s/256)},[b.buffer]);this.i=0;this.s=0}}return true}})`;
 // a voz sai por um trabalhador separado: assim o desenho da tela nao segura nenhum pacote, e o PC precisa de menos reserva
-const carteiro=`let c=null,calado=true,s=0,pico=0,q=0;const manda=(b,n)=>{pico=Math.max(pico,n);if(++q>=6){postMessage(pico);pico=0;q=0}if(!c||c.readyState!='open'||c.bufferedAmount>16e3)return;const x=new ArrayBuffer(4+b.length*2);new DataView(x).setUint32(0,s++,true);if(!calado)new Int16Array(x,4).set(b);try{c.send(x)}catch{}};
+const carteiro=`let c=null,calado=true,s=0,pico=0,q=0,foi=0;const manda=(b,n)=>{pico=Math.max(pico,n);if(++q>=6){postMessage([pico,foi]);pico=0;q=0}if(!c||c.readyState!='open'||c.bufferedAmount>16e3)return;foi++;const x=new ArrayBuffer(4+b.length*2);new DataView(x).setUint32(0,s++,true);if(!calado)new Int16Array(x,4).set(b);try{c.send(x)}catch{}};
 onmessage=async({data:d})=>{if(d.canal){c=d.canal;c.binaryType='arraybuffer';s=d.s||s}if(d.calado!=null)calado=d.calado;if(d.v)manda(d.v,d.n);if(d.porta)d.porta.onmessage=e=>manda(e.data.b,e.data.n);
 if(d.som){const l=d.som.getReader(),x=new Float32Array(4096);try{for(;;){const{value:a,done}=await l.read();if(done)return;const n=a.numberOfFrames,v=x.subarray(0,n);a.copyTo(v,{planeIndex:0,format:'f32-planar'});a.close();for(let i=0;i<n;i+=480){const p=v.subarray(i,i+480),b=new Int16Array(p.length);let z=0;for(let k=0;k<p.length;k++){const w=Math.max(-1,Math.min(1,p[k]));z+=w*w;b[k]=w*32767}manda(b,Math.sqrt(z/p.length))}}}catch{}}}`;
-let posto=null,porFora=false;try{posto=new Worker(URL.createObjectURL(new Blob([carteiro],{type:'text/javascript'})));posto.onmessage=e=>{vivo=performance.now();nivel=Math.max(nivel*.8,mudo||mouse?0:Math.min(1,Math.sqrt(e.data/.16)))};posto.onerror=()=>{posto=null}}catch{}
+let posto=null,porFora=false;try{posto=new Worker(URL.createObjectURL(new Blob([carteiro],{type:'text/javascript'})));posto.onmessage=e=>{vivo=performance.now();if(e.data[1]!=foram){foram=e.data[1];saiu=vivo}nivel=Math.max(nivel*.8,mudo||mouse?0:Math.min(1,Math.sqrt(e.data[0]/.16)))};posto.onerror=()=>{posto=null}}catch{}
 // passa o canal da voz para o trabalhador. So da logo que ele nasce; se o navegador nao souber, segue tudo por aqui
 const entregar=canal=>{porFora=false;if(!posto)return;try{posto.postMessage({canal,s:seq},[canal]);porFora=true}catch{}};const calar=()=>posto?.postMessage({calado:!dentro||mudo||mouse});
 let direto=false,taxa=48000;const micVivo=()=>fluxo?.getAudioTracks()[0]?.readyState=='live'&&(direto||ctx?.state=='running');
@@ -142,6 +142,11 @@ $('estado').onclick=async()=>{if(!$('estado').classList.contains('ruim'))return;
 // a tela apagada cala o microfone: pede para ficar acesa
 let trava=null;const acordado=async()=>{try{trava=await navigator.wakeLock?.request('screen')}catch{}};
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!='visible'){fecharMouse();return}if(!dentro){if(!ligado&&!$('entrar').hidden)conectar();return}ouvi=performance.now();acordado();try{await ctx?.resume()}catch{}if(!micVivo())estado('O microfone parou. Toque aqui pra voltar.',true);else if(!ligado)conectar()});
+// o iPhone as vezes para de entregar o som sem avisar (Siri, ligacao, outro aplicativo): a pagina parece bem e nada chega no PC.
+// Sem som novo por 3 s, abre o microfone de novo; com som mas sem sair daqui, refaz a ligacao com o PC
+let cuidou=0,faltas=0;setInterval(async()=>{const h=performance.now(),semSom=h-vivo>2500,preso=porFora&&h-saiu>3500;
+ if(!dentro||!ligado||$('palco').hidden||document.visibilityState!='visible'||!(semSom||preso)){faltas=0;return}if(++faltas<3||h-cuidou<9000)return;faltas=0;cuidou=h;if(!semSom){conectar();return}
+ desligarMic();try{await Promise.race([ligarMic(),espera(5000).then(()=>{throw 0})]);ola();estado('Conectado')}catch{estado('O microfone parou. Toque aqui pra voltar.',true)}},1000);
 // a voz levanta uma onda na cor do avatar
 const g=$('luz').getContext('2d');let alto=0;let ultimaOnda=0;const onda=t=>{requestAnimationFrame(onda);if(t-ultimaOnda<30)return;ultimaOnda=t;const w=innerWidth,h=innerHeight,d=1,c=$('luz');if(c.width!=Math.round(w*d)||c.height!=Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
  if(performance.now()-vivo>300)nivel*=.9;const palco=!$('palco').hidden;alto+=((palco?.2+nivel*.62:.12)-alto)*(calmo?.05:.18);g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);const tinta=cor,y=h*(1-alto),s=t/1000,A=calmo?0:6+nivel*26;

@@ -74,7 +74,7 @@ class DeQuem:
     ANTES = -14.0       # dB: enquanto nao aprendeu, so desconfia do que chega bem mais fraco
     ACIMA = 5.0         # dB acima do que costuma vazar ja e voz propria
     LIMITE = -4.0       # dB: mais forte que isso nao da para dizer qual dos dois e o dono
-    INVADE = 8.0        # dB: na vez do outro, so conta quem chega bem mais forte que o dono (que entao esta calado)
+    INVADE = 8.0        # dB: mais forte que isso nao e vazamento, nem na vez do outro
     MESMA, OUTRA = 0.1, 0.16        # semitons, no meio das ultimas medidas
     LEMBRA = 90         # medidas de 20 ms
 
@@ -126,12 +126,14 @@ class DeQuem:
         self.pico[b, a] = max(perto, self.pico[b, a] - 0.7)      # a sala ainda soa um pouco depois que o vizinho para
         if notas:
             self.cantou[b, a] = t
-        # na vez do outro, enquanto ele canta, o que chega aqui e a voz dele (ou conversa): nao conta, seja qual for o volume
+        # na vez do outro, a voz dele chega aqui: e a melhor hora de aprender quanto vaza. Quem canta por cima continua contando
         dele = vez is not None and a in vez and b not in vez
-        if dele and t - self.cantou[b, a] < 1.0 and not notas:
-            return False
-        if not notas or np.isnan(midi):
+        if np.isnan(midi):
             return True
+        if not notas:           # o outro parou agora ha pouco: o resto da voz dele ainda soa na sala
+            v = self.vaza[b, a]
+            return not dele or t - self.cantou[b, a] > 0.6 or (
+                20 * np.log10(forca + 1e-6) - self.pico[b, a] > (self.LIMITE if np.isnan(v) else v + self.ACIMA))
         acima = 20 * np.log10(forca + 1e-6) - self.pico[b, a]
         dif = float(np.abs(afinacao.dobrar(np.array(agora or notas) - midi)).min())
         curta = self.curta[b][a]
@@ -139,13 +141,13 @@ class DeQuem:
         meio = float(np.median(curta)) if len(curta) >= 8 and not np.isnan(anda) else np.nan
         if agora and perto > self.pico[b, a] - 3:
             self._aprender(b, a, acima, dif, dele)
-        if dele and acima < self.INVADE:
-            return False
         if vez is not None and b in vez and a not in vez and acima > -self.INVADE:
             return True                                 # e a vez dele: na duvida, a voz e dele
         v = self.vaza[b, a]
         if meio > self.OUTRA and acima > (self.ANTES if np.isnan(v) else v) - 6:
             return True                                 # afinacao diferente: e outra pessoa, mesmo cantando baixo
+        if np.isnan(v) and dele:        # ainda aprendendo, e na vez do outro: na duvida, e a voz dele
+            return acima > self.INVADE
         if np.isnan(v):
             passa = acima > (self.LIMITE if meio < self.MESMA else self.ANTES)
             if passa:

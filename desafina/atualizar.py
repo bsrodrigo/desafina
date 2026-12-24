@@ -18,10 +18,8 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Tela muito mais leve na hora de cantar, com todos os brilhos, combos e confetes.",
-             "Quem está com o microfone na mão sem cantar não pontua nem perde ponto pela voz do vizinho.",
-             "Na Batalha, só perde ponto quem canta por cima quando o dono da vez está calado.",
-             "Cantando em dois, quem canta mais baixo não some mais."]
+NOVIDADES = ["Batalha: cantar na vez do outro voltou a tirar ponto, mesmo com ele cantando junto.",
+             "A voz que vaza de um microfone para o outro não conta: quem está parado não perde nada."]
 
 
 def numeros(v):

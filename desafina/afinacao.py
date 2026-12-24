@@ -305,6 +305,7 @@ class Pontuador:
         self.total = max(1, int(self.tem.sum()))
         self.cred = np.zeros(len(self.ref))
         self.cantou = np.zeros(len(self.ref), bool)
+        self.melodia = np.zeros(len(self.ref), bool)    # cantou perto da melodia: conversa fica de fora
         self.notas = lista_notas
         self.linhas = list(linhas)
         self.prox = 0
@@ -337,6 +338,7 @@ class Pontuador:
         if self.tem[i]:
             self.cred[i] = max(self.cred[i], q)
             self.cantou[i] = True
+            self.melodia[i] = abs(melhor) < 2.5
             alvo = float(self.ref[i])
         # oitava do desenho: a que deixou a voz mais perto da melodia nos ultimos segundos
         self.saltos.append(midi - alvo)
@@ -355,7 +357,7 @@ class Pontuador:
         for t in instantes:
             i = int(round(t / PASSO))
             if 0 <= i < len(self.ref):
-                self.cred[i], self.cantou[i] = 0.0, False
+                self.cred[i], self.cantou[i], self.melodia[i] = 0.0, False, False
 
     def fechar_notas(self, t):
         """Notas que terminaram ate t: lista de [indice, 1 acertou, 0 errou, -1 nao cantou]."""
@@ -469,8 +471,8 @@ class Pontuador:
         invadiu = 0
         for a, b in alheias:
             tem = self.tem[a:min(b, n)]
-            if tem.sum() >= 50 and (self.cantou[a:min(b, n)] & tem).sum() > 0.4 * tem.sum():
-                invadiu += int((self.cantou[a:min(b, n)] & tem).sum())
+            if tem.sum() >= 50 and (self.melodia[a:min(b, n)] & tem).sum() > 0.4 * tem.sum():
+                invadiu += int((self.melodia[a:min(b, n)] & tem).sum())
         return self._com_bonus(self._nota(self.cred[meu], self.cantou[meu], total)), min(50.0, 60.0 * invadiu / total)
 
     def por_linha(self, ate=1e9):
