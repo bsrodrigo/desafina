@@ -18,12 +18,8 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["As animações voltaram: sorteio, cortina e efeitos agora aparecem em qualquer PC, mesmo com os efeitos do Windows desligados.",
-             "Cada nota certa solta um brilho, e o fim do verso ganha um Boa, Mandou bem ou Perfeito.",
-             "O combo começa a brilhar com 5 notas seguidas.",
-             "PC mais simples? Se a tela travar, o Desafina deixa o visual mais leve sozinho.",
-             "A voz não some mais no meio da música, e a nota ficou mais justa.",
-             "O volume do microfone que você escolher fica guardado também nas próximas músicas."]
+NOVIDADES = ["Tela muito mais leve na hora de cantar, com todos os brilhos, combos e confetes.",
+             "O efeito de vidro descansa durante a música e volta quando ela acaba."]
 
 
 def numeros(v):

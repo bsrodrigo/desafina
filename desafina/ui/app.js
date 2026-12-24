@@ -24,7 +24,7 @@ const barraMic=()=>{const l=semAjuste();$('falta').hidden=!l.length||tela()=='ca
 const comecar=async id=>{const l=semAjuste();if(!l.length){await cantar(id);return}const x=l[0],delay=l.some(y=>!y.a.ms),vol=l.some(y=>!y.a.calibrado);som.toque();$('atit').textContent=l.length>1?'Os microfones ainda não estão ajustados':`O microfone ${nomeMic(x.n)} ainda não está ajustado`.replace('  ',' ');
  $('asub').textContent='Cantar assim pode estragar a experiência: '+[vol?'a voz pode sair baixa demais ou estourada':'',delay?'a nota pode sair errada por causa do delay':''].filter(Boolean).join(', e ')+'. Ajustar leva menos de um minuto por microfone.';
  $('aajusta').onclick=()=>{$('amic').close();abrirSom(x.n)};$('assim').onclick=tenta(()=>{$('amic').close();return cantar(id)});$('amic').showModal()};
-const ir=id=>{for(const s of document.querySelectorAll('section'))s.hidden=s.id!=id;$('irsom').hidden=id=='cantar'||id=='som';if(id=='inicio')dis()?.foraSolo();$('temnova').hidden=!E.nova||id=='cantar';barraMic();scrollTo(0,0);Festa.entrar($(id))};
+const ir=id=>{for(const s of document.querySelectorAll('section'))s.hidden=s.id!=id;descansaVidro(id=='cantar');$('irsom').hidden=id=='cantar'||id=='som';if(id=='inicio')dis()?.foraSolo();$('temnova').hidden=!E.nova||id=='cantar';barraMic();scrollTo(0,0);Festa.entrar($(id))};
 const tempo=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const cores=['#ff7a1a','#ffd23f','#3ea6ff','#ff5c8a','#a3e635','#2dd4bf','#c58bff','#5b7cff'],corDe=s=>cores[[...s.toLowerCase()].reduce((a,c)=>(a*31+c.charCodeAt())>>>0,7)%cores.length];
 const capa=m=>m.capa?`<img src="/api/capa/${m.id}" alt="">`:`<svg viewBox="0 0 64 64"><path d="M0 0h64v64H0z" fill="${corDe(m.nome)}"/><path d="M12 28h7v10h-7zM22 18h7v30h-7zM32 10h7v44h-7zM42 24h7v18h-7z" fill="#0a0e18"/></svg>`;
@@ -243,10 +243,12 @@ $('guardar').onsubmit=tenta(async e=>{e.preventDefault();const n=$('apelido').va
 $('denovo').onclick=tenta(()=>cantar($('denovo').dataset.m));$('outra').onclick=()=>dis()?.ativa()?dis().seguir():paraCasa();
 $('cheia').onclick=()=>{const d=document;(d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen()).catch(()=>{})};document.addEventListener('fullscreenchange',()=>{const f=!!document.fullscreenElement;$('cheia').lastElementChild.textContent=f?'Sair da tela cheia':'Tela cheia';$('cheia').querySelector('use').setAttribute('href',f?'#i-sairc':'#i-cheia')});
 // vidro: liquidGL refrata na placa de video; recebe o desenho da luz a cada quadro. Sem ele, fica o vidro em CSS
-let vid=null;
+let vid=null,descanso=false;
+// cantando, o vidro descansa: ele sozinho gasta mais que todo o resto da tela junto, brilhos e confetes inclusive
+const descansaVidro=sim=>{descanso=sim;document.documentElement.classList.toggle('cantando',sim);if(vid?.canvas)vid.canvas.style.visibility=sim?'hidden':''};
 const vidros=()=>{if(!window.liquidGL||LEVE)return;for(const v of document.querySelectorAll('.vidro'))v.insertAdjacentHTML('afterbegin',`<i class="lente ${v.matches('.fosco')?'painel':'claro'}" aria-hidden="true"></i>`);
  const base={snapshot:'#fundo',zIndex:3,content:false,resolution:1,shadow:false,specular:true,reveal:'none'};
- try{const pronto=l=>{if(vid||!l.renderer)return;vid=l.renderer;vid.captureSnapshot=async()=>true;document.documentElement.classList.add('gl')};
+ try{const pronto=l=>{if(vid||!l.renderer)return;vid=l.renderer;vid.captureSnapshot=async()=>true;const pinta=vid.render;vid.render=function(...a){if(!descanso)return pinta.apply(this,a)};document.documentElement.classList.add('gl')};
   liquidGL({...base,target:'.lente.claro',refraction:.012,bevelDepth:.09,bevelWidth:.3,frost:1,aberration:.35,tint:'rgba(150,165,200,.16)',on:{init:pronto}});
   liquidGL({...base,target:'.lente.painel',refraction:.008,bevelDepth:.1,bevelWidth:.13,frost:7,aberration:.3,tint:'rgba(16,24,42,.62)',on:{init:pronto}});
  }catch(e){console.warn('vidro em CSS',e)}};
@@ -259,7 +261,7 @@ const luzes=h=>{if(!calmo)requestAnimationFrame(luzes);if(h-antes<(LEVE?62:30)&&
  corAgora=corAgora.map((v,k)=>v+(corLuz[k]-v)*(calmo?1:.1));const cs=corAgora.map(Math.round).join(','),tm=m=>`rgb(${corAgora.map(v=>Math.round(m>0?v+(255-v)*m:v*(1+m))).join(',')})`;
  lc.setTransform(e,0,0,e,0,0);lc.fillStyle='#070b14';lc.fillRect(0,0,W,H);const g=lc.createRadialGradient(x,y,0,x,y,R*2.7);g.addColorStop(0,`rgba(${cs},${.34+luz*.26})`);g.addColorStop(.45,`rgba(${cs},${.1+luz*.12})`);g.addColorStop(1,`rgba(${cs},0)`);lc.fillStyle=g;lc.fillRect(0,0,W,H);
  const f=.05+luz*.07;forma(x,y,R*1.12,1.9,f*1.5);lc.fillStyle=`rgba(${cs},.28)`;lc.fill();forma(x,y,R,0,f);const c=lc.createRadialGradient(x-R*.35,y-R*.45,R*.05,x,y,R*1.2);c.addColorStop(0,tm(.55));c.addColorStop(.35,tm(.1));c.addColorStop(.75,tm(-.12));c.addColorStop(1,tm(-.45));lc.fillStyle=c;lc.fill();
- if(vid){vid.scaleFactor=e;vid._uploadTexture(lz,true)}};
+ if(vid&&!descanso){vid.scaleFactor=e;vid._uploadTexture(lz,true)}};
 addEventListener('pointermove',e=>{for(const v of document.querySelectorAll('.vidro')){const d=v.contains(e.target);v.style.setProperty('--toque',d?1:0);if(d){const b=v.getBoundingClientRect();v.style.setProperty('--mx',e.clientX-b.left+'px');v.style.setProperty('--my',e.clientY-b.top+'px')}}});
 // mede se a tela esta engasgando. Duas medidas ruins seguidas: tira o vidro e os brilhos pesados, e ja abre assim da proxima vez
 const aliviar=()=>{LEVE=true;document.documentElement.classList.add('leve');document.documentElement.classList.remove('gl');try{localStorage.leve='sim'}catch{}
