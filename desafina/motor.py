@@ -74,10 +74,13 @@ class DeQuem:
     ANTES = -14.0       # dB: enquanto nao aprendeu, so desconfia do que chega bem mais fraco
     ACIMA = 5.0         # dB acima do que costuma vazar ja e voz propria
     LIMITE = -4.0       # dB: mais forte que isso nao da para dizer qual dos dois e o dono
+    INVADE = 8.0        # dB: na vez do outro, so conta quem chega bem mais forte que o dono (que entao esta calado)
     MESMA, OUTRA = 0.1, 0.16        # semitons, no meio das ultimas medidas
     LEMBRA = 90         # medidas de 20 ms
 
-    def __init__(self, n):
+    def __init__(self, n, vez=lambda t: None):
+        """vez(t): na batalha, os microfones de quem e a vez naquele instante; None quando todos cantam."""
+        self.vez = vez
         self.n, self.fila = n, [collections.deque() for _ in range(n)]
         self.antes = [collections.deque(maxlen=110) for _ in range(n)]    # medidas ja entregues
         self.vaza = np.full((n, n), np.nan)
@@ -86,6 +89,7 @@ class DeQuem:
         self.duvida = [[collections.deque(maxlen=1500) for _ in range(n)] for _ in range(n)]
         self.volta = [[] for _ in range(n)]      # instantes que contaram como voz de alguem, e nao eram
         self.anda = np.full((n, n), np.nan)     # quanto um microfone esta fora de compasso com o outro (delay mal medido), em s
+        self.cantou, self.certo = np.full((n, n), -99.0), np.zeros((n, n), bool)
         self.pico, self.conta = np.full((n, n), -99.0), np.zeros((n, n), int)
 
     def juntar(self, novas):
@@ -99,12 +103,13 @@ class DeQuem:
             if not self.fila[i] or self.fila[i][0][0] > ate:
                 return saem
             t, midi, forca = self.fila[i][0]
-            if not all([self._propria(i, a, t, midi, forca) for a in range(self.n) if a != i]):
+            vez = self.vez(t)
+            if not all([self._propria(i, a, t, midi, forca, vez) for a in range(self.n) if a != i]):
                 midi = np.nan
             self.antes[i].append(self.fila[i].popleft())
             saem[i].append((t, midi, forca))
 
-    def _propria(self, b, a, t, midi, forca):
+    def _propria(self, b, a, t, midi, forca, vez=None):
         """A voz que chegou em b, neste instante, e de quem esta em b (e nao de quem esta em a)?"""
         perto, notas, agora = -99.0, [], []
         anda = self.anda[b, a]
@@ -119,6 +124,12 @@ class DeQuem:
                 if abs(x[0] - ta) < 0.021:
                     agora.append(x[1])
         self.pico[b, a] = max(perto, self.pico[b, a] - 0.7)      # a sala ainda soa um pouco depois que o vizinho para
+        if notas:
+            self.cantou[b, a] = t
+        # na vez do outro, enquanto ele canta, o que chega aqui e a voz dele (ou conversa): nao conta, seja qual for o volume
+        dele = vez is not None and a in vez and b not in vez
+        if dele and t - self.cantou[b, a] < 1.0 and not notas:
+            return False
         if not notas or np.isnan(midi):
             return True
         acima = 20 * np.log10(forca + 1e-6) - self.pico[b, a]
@@ -127,7 +138,11 @@ class DeQuem:
         curta.append(dif)
         meio = float(np.median(curta)) if len(curta) >= 8 and not np.isnan(anda) else np.nan
         if agora and perto > self.pico[b, a] - 3:
-            self._aprender(b, a, acima, dif)
+            self._aprender(b, a, acima, dif, dele)
+        if dele and acima < self.INVADE:
+            return False
+        if vez is not None and b in vez and a not in vez and acima > -self.INVADE:
+            return True                                 # e a vez dele: na duvida, a voz e dele
         v = self.vaza[b, a]
         if meio > self.OUTRA and acima > (self.ANTES if np.isnan(v) else v) - 6:
             return True                                 # afinacao diferente: e outra pessoa, mesmo cantando baixo
@@ -162,7 +177,7 @@ class DeQuem:
             return bool(np.isnan(antes) or abs(novo - antes) > 0.03)
         return False
 
-    def _aprender(self, b, a, acima, dif):
+    def _aprender(self, b, a, acima, dif, dele=False):
         h = self.hist[b][a]
         h.append((acima, dif))
         self.conta[b, a] += 1
@@ -176,10 +191,12 @@ class DeQuem:
         meio = float(np.median(nivel))
         if np.median(difs) > self.MESMA or (difs < 0.6).mean() < 0.8 or np.median(np.abs(nivel - meio)) * 1.48 > 3.2:
             return
-        if meio > self.LIMITE:                          # chega tao forte quanto no outro: pode ser b quem canta
-            self.vaza[b, a] = np.nan
+        if meio > (self.INVADE if dele else self.LIMITE):             # chega tao forte quanto no outro: pode ser b quem canta
+            if not self.certo[b, a]:
+                self.vaza[b, a] = np.nan
         else:
             v = self.vaza[b, a]
+            self.certo[b, a] |= dele        # aprendido na vez do outro: sem duvida de quem cantava
             if np.isnan(v):         # agora ja se sabe: o que passou na duvida, no comeco, tambem era do vizinho
                 self.volta[b] += [x[0] for x in self.duvida[b][a] if x[1] <= meio + self.ACIMA]
                 self.duvida[b][a].clear()
@@ -215,8 +232,8 @@ class Sessao:
         self.painel, self.tocou, sons = vistas(self.mem, r["total"], len(mics))
         self.cantores = [Cantor(curva, mel["notas"], linhas, s, v) for s, v in zip(sons, r["voltas"])]
         self.volta = r["voltas"][0]
-        self.de_quem = DeQuem(len(mics)) if len(mics) > 1 else None
         self.batalha, self.escala = batalha, []
+        self.de_quem = DeQuem(len(mics), self._vez) if len(mics) > 1 else None
         if batalha:
             self.escala = self.cantores[0].pontuador.repartir(len(batalha))
             for m, c in enumerate(self.cantores):
@@ -301,6 +318,13 @@ class Sessao:
             self.fechar(esperar=False)
             texto = str(e) if isinstance(e, audio.ErroDeSom) else f"Deu um erro no som: {e}"
             self.avisar(dict(k="erro_som", erro=texto))
+
+    def _vez(self, t):
+        for a, b, quem in self.escala:
+            if a * afinacao.PASSO <= t < b * afinacao.PASSO:
+                mics = {self.batalha[i] for i in quem}
+                return mics if len(mics) < len(self.cantores) else None
+        return None
 
     def _batalha(self, ate=None):
         """De cada pessoa: [pontos, perdidos por cantar na vez do outro]. Quem divide o microfone nao tem como invadir."""
