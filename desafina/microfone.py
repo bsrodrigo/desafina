@@ -430,7 +430,7 @@ class Microfone:
         abre = forca > 2.5 * fundo and forca > 2e-7
         self.forca = forca
         # para a nota vale tambem a voz mais fraca: ali nao ha risco de apito
-        self.fala = self.minha and forca > 1.9 * fundo and forca > max(2e-7, 0.25 * self.foco.corte(cantando))
+        self.fala = forca > 1.9 * fundo and forca > max(2e-7, 0.25 * self.foco.corte(cantando))
         abre = abre and self.minha
         if abre:
             self.foco.ouvir(forca, dt, cantando)
@@ -452,9 +452,10 @@ class Vizinhos:
     """Varios microfones na mesma sala: descobre se o som de um e so a voz de quem canta no outro.
 
     Aprende quanto da voz de cada pessoa chega ao microfone das outras (perto do menor valor visto) e so aceita o que
-    passa bem disso. O aprendizado tem limite: quando os dois cantam juntos por muito tempo, um nao pode calar o outro.
+    passa bem disso. So cala o que chega muito fraco (13 dB abaixo): quem canta baixo do lado de alguem que canta alto
+    continua no som, e a Partilha ja tira da caixa a voz repetida. Quem pontua o que e outra conta (motor.DeQuem).
     """
-    COMECO, MENOR, MAIOR, SOBRA = 0.04, 0.01, 0.04, 6.0       # em potencia
+    COMECO, MENOR, MAIOR, SOBRA = 0.006, 0.003, 0.008, 6.0       # em potencia
 
     def __init__(self, n):
         self.n = n

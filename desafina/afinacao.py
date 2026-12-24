@@ -350,6 +350,13 @@ class Pontuador:
             return float(alvo + dobrar(midi - alvo)), True
         return float(midi + self.oitava), False
 
+    def esquecer(self, instantes):
+        """Estes instantes nao eram a voz desta pessoa: e como se ela tivesse ficado calada."""
+        for t in instantes:
+            i = int(round(t / PASSO))
+            if 0 <= i < len(self.ref):
+                self.cred[i], self.cantou[i] = 0.0, False
+
     def fechar_notas(self, t):
         """Notas que terminaram ate t: lista de [indice, 1 acertou, 0 errou, -1 nao cantou]."""
         saida = []

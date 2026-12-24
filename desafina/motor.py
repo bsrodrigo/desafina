@@ -1,4 +1,6 @@
 """Uma cantada: toca o instrumental, devolve a voz na caixa, mede a afinacao e pontua."""
+import collections
+import itertools
 import json
 import threading
 import time
@@ -38,7 +40,7 @@ class Cantor:
         self.estoura = 4 if estouro > 0.01 else max(0, self.estoura - 1)
 
     def ouvir(self, quais, centros, taxa):
-        """Mede a voz nos instantes pedidos. Devolve os pontos para desenhar."""
+        """Mede a voz nos instantes pedidos: [instante da musica, nota ou NaN, forca]."""
         passo, pontos, margem = afinacao.PASSO, [], int(0.03 * taxa)
         a, b = max(0, centros[0] - margem), centros[-1] + margem
         midi, clareza, forca = afinacao.medir_ao_vivo(self.limpa[a:b], taxa, [x - a for x in centros])
@@ -46,12 +48,142 @@ class Cantor:
             t = k * passo - self.volta   # o que estava tocando quando a pessoa cantou isto
             d = centros[j] // (taxa // 100)
             fala = bool(self.fala[d:d + 2].any()) and clareza[j] > 0.5
-            nota, ok = self.pontuador.ouvir(t, midi[j] if fala else np.nan)
-            self.nivel += ((min(1.0, (forca[j] / 0.12) ** 0.5) if fala else 0.0) - self.nivel) * 0.4
+            pontos.append((t, float(midi[j]) if fala else np.nan, float(forca[j])))
+        return pontos
+
+    def pontuar(self, medidas):
+        """medidas: [instante, nota ou NaN, forca]. Devolve os pontos para desenhar."""
+        pontos = []
+        for t, midi, forca in medidas:
+            nota, ok = self.pontuador.ouvir(t, midi)
+            self.nivel += ((0.0 if np.isnan(midi) else min(1.0, (forca / 0.12) ** 0.5)) - self.nivel) * 0.4
             if nota is not None:
                 pontos.append([round(t, 3), round(nota, 2), ok])
-        self.ultimo = quais[-1] * passo - self.volta
+            self.ultimo = t
         return pontos
+
+
+class DeQuem:
+    """Varios microfones na mesma sala: diz de quem e a voz que chegou em cada um. Quem esta calado nao pontua pelo vizinho.
+
+    O volume sozinho engana: um microfone sensivel pega o vizinho mais forte do que outro pega o proprio dono. Mas o som
+    que vaza tem exatamente a afinacao do vizinho (0,05 semitom) e sempre a mesma diferenca de volume; duas pessoas na
+    mesma nota nunca ficam tao iguais. Quando isso se repete, a diferenca fica aprendida, e so conta como voz propria o
+    que passar dela ou tiver outra afinacao.
+    """
+    ANTES = -14.0       # dB: enquanto nao aprendeu, so desconfia do que chega bem mais fraco
+    ACIMA = 5.0         # dB acima do que costuma vazar ja e voz propria
+    LIMITE = -4.0       # dB: mais forte que isso nao da para dizer qual dos dois e o dono
+    MESMA, OUTRA = 0.1, 0.16        # semitons, no meio das ultimas medidas
+    LEMBRA = 90         # medidas de 20 ms
+
+    def __init__(self, n):
+        self.n, self.fila = n, [collections.deque() for _ in range(n)]
+        self.antes = [collections.deque(maxlen=110) for _ in range(n)]    # medidas ja entregues
+        self.vaza = np.full((n, n), np.nan)
+        self.hist = [[collections.deque(maxlen=self.LEMBRA) for _ in range(n)] for _ in range(n)]
+        self.curta = [[collections.deque(maxlen=16) for _ in range(n)] for _ in range(n)]
+        self.duvida = [[collections.deque(maxlen=1500) for _ in range(n)] for _ in range(n)]
+        self.volta = [[] for _ in range(n)]      # instantes que contaram como voz de alguem, e nao eram
+        self.anda = np.full((n, n), np.nan)     # quanto um microfone esta fora de compasso com o outro (delay mal medido), em s
+        self.pico, self.conta = np.full((n, n), -99.0), np.zeros((n, n), int)
+
+    def juntar(self, novas):
+        """novas: as medidas de cada microfone. Devolve as que ja da para julgar, na mesma forma."""
+        for f, l in zip(self.fila, novas):
+            f.extend(l)
+        ate = min((f[-1][0] if f else -1e9) for f in self.fila) - 0.1
+        saem = [[] for _ in range(self.n)]
+        while True:
+            i = min(range(self.n), key=lambda i: self.fila[i][0][0] if self.fila[i] else 1e9)
+            if not self.fila[i] or self.fila[i][0][0] > ate:
+                return saem
+            t, midi, forca = self.fila[i][0]
+            if not all([self._propria(i, a, t, midi, forca) for a in range(self.n) if a != i]):
+                midi = np.nan
+            self.antes[i].append(self.fila[i].popleft())
+            saem[i].append((t, midi, forca))
+
+    def _propria(self, b, a, t, midi, forca):
+        """A voz que chegou em b, neste instante, e de quem esta em b (e nao de quem esta em a)?"""
+        perto, notas, agora = -99.0, [], []
+        anda = self.anda[b, a]
+        ta = t + (0.0 if np.isnan(anda) else anda)
+        for x in itertools.chain(itertools.islice(self.antes[a], max(0, len(self.antes[a]) - 18), None), self.fila[a]):
+            if x[0] > ta + 0.05:
+                break
+            if x[0] >= ta - 0.05:
+                perto = max(perto, 20 * np.log10(x[2] + 1e-6))
+            if x[0] >= ta - 0.2 and not np.isnan(x[1]):
+                notas.append(x[1])
+                if abs(x[0] - ta) < 0.021:
+                    agora.append(x[1])
+        self.pico[b, a] = max(perto, self.pico[b, a] - 0.7)      # a sala ainda soa um pouco depois que o vizinho para
+        if not notas or np.isnan(midi):
+            return True
+        acima = 20 * np.log10(forca + 1e-6) - self.pico[b, a]
+        dif = float(np.abs(afinacao.dobrar(np.array(agora or notas) - midi)).min())
+        curta = self.curta[b][a]
+        curta.append(dif)
+        meio = float(np.median(curta)) if len(curta) >= 8 and not np.isnan(anda) else np.nan
+        if agora and perto > self.pico[b, a] - 3:
+            self._aprender(b, a, acima, dif)
+        v = self.vaza[b, a]
+        if meio > self.OUTRA and acima > (self.ANTES if np.isnan(v) else v) - 6:
+            return True                                 # afinacao diferente: e outra pessoa, mesmo cantando baixo
+        if np.isnan(v):
+            passa = acima > (self.LIMITE if meio < self.MESMA else self.ANTES)
+            if passa:
+                self.duvida[b][a].append((t, acima))
+            return passa
+        return acima > v + self.ACIMA
+
+    def _acertar(self, b, a):
+        """Procura o passo em que as duas alturas mais coincidem. Devolve se mudou."""
+        x, y = (np.array([m[:2] for m in self.antes[i]]) for i in (b, a))
+        if len(x) < 50 or len(y) < 50:
+            return False
+        ini = min(x[0, 0], y[0, 0])
+        c = [np.full(int((max(x[-1, 0], y[-1, 0]) - ini) / 0.02) + 2, np.nan) for _ in range(2)]
+        for v, m in zip(c, (x, y)):
+            v[np.round((m[:, 0] - ini) / 0.02).astype(int)] = m[:, 1]
+        melhor = (np.inf, 0)
+        for d in range(-4, 5):
+            p, q = (c[0][-d:], c[1][:d]) if d < 0 else (c[0][:len(c[0]) - d], c[1][d:])
+            dif = np.abs(afinacao.dobrar(p - q))
+            dif = dif[~np.isnan(dif)]
+            if len(dif) >= 30:
+                melhor = min(melhor, (float(np.median(dif)) + 0.004 * abs(d), d))
+        if melhor[0] == np.inf:
+            return False
+        antes, novo = self.anda[b, a], melhor[1] * 0.02
+        if np.isnan(antes) or (melhor[0] < self.MESMA and abs(novo - antes) > 0.03):
+            self.anda[b, a] = novo
+            return bool(np.isnan(antes) or abs(novo - antes) > 0.03)
+        return False
+
+    def _aprender(self, b, a, acima, dif):
+        h = self.hist[b][a]
+        h.append((acima, dif))
+        self.conta[b, a] += 1
+        if self.conta[b, a] % 10 or len(h) < 40:
+            return
+        if self._acertar(b, a):         # mudou o compasso: o que se mediu ate aqui nao vale
+            h.clear()
+            self.curta[b][a].clear()
+            return
+        nivel, difs = np.array(h).T
+        meio = float(np.median(nivel))
+        if np.median(difs) > self.MESMA or (difs < 0.6).mean() < 0.8 or np.median(np.abs(nivel - meio)) * 1.48 > 3.2:
+            return
+        if meio > self.LIMITE:                          # chega tao forte quanto no outro: pode ser b quem canta
+            self.vaza[b, a] = np.nan
+        else:
+            v = self.vaza[b, a]
+            if np.isnan(v):         # agora ja se sabe: o que passou na duvida, no comeco, tambem era do vizinho
+                self.volta[b] += [x[0] for x in self.duvida[b][a] if x[1] <= meio + self.ACIMA]
+                self.duvida[b][a].clear()
+            self.vaza[b, a] = meio if np.isnan(v) else v + (meio - v) * 0.3
 
 
 class Sessao:
@@ -83,6 +215,7 @@ class Sessao:
         self.painel, self.tocou, sons = vistas(self.mem, r["total"], len(mics))
         self.cantores = [Cantor(curva, mel["notas"], linhas, s, v) for s, v in zip(sons, r["voltas"])]
         self.volta = r["voltas"][0]
+        self.de_quem = DeQuem(len(mics)) if len(mics) > 1 else None
         self.batalha, self.escala = batalha, []
         if batalha:
             self.escala = self.cantores[0].pontuador.repartir(len(batalha))
@@ -134,9 +267,15 @@ class Sessao:
                     quais.append(k)
                     k += 1
                 if centros:
-                    for i, c in enumerate(cs):
+                    for c in cs:
                         c.vigiar_estouro(self.pos, self.taxa)
-                        pontos[i] = c.ouvir(quais, centros, self.taxa)
+                    medidas = [c.ouvir(quais, centros, self.taxa) for c in cs]
+                    if self.de_quem:
+                        medidas = self.de_quem.juntar(medidas)
+                        for c, v in zip(cs, self.de_quem.volta):
+                            c.pontuador.esquecer(v)
+                            v.clear()
+                    pontos = [c.pontuar(m) for c, m in zip(cs, medidas)]
                 if self.pos != pos_antes or self.pausado:
                     pos_antes, parado = self.pos, time.monotonic()
                 elif not self.pausado and self.pos < self.n and time.monotonic() - parado > 3:

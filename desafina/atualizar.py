@@ -19,7 +19,8 @@ DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
 NOVIDADES = ["Tela muito mais leve na hora de cantar, com todos os brilhos, combos e confetes.",
-             "O efeito de vidro descansa durante a música e volta quando ela acaba."]
+             "Quem está com o microfone na mão sem cantar não pontua nem perde ponto pela voz do vizinho.",
+             "Cantando em dois, quem canta mais baixo não some mais."]
 
 
 def numeros(v):
