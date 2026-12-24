@@ -62,6 +62,7 @@ def prioridade_alta():
     sys.setswitchinterval(0.0005)
     try:
         import ctypes
+        ctypes.windll.winmm.timeBeginPeriod(1)      # sem isso o Windows arredonda as esperas para 15 ms
         k = ctypes.windll.kernel32
         k.GetCurrentProcess.restype = ctypes.c_void_p
         k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x80)

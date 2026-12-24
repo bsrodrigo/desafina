@@ -923,14 +923,19 @@ class App:
 
         Um engasgo pode ter sido so o Windows ocupado naquela hora: depois de algumas musicas sem falha, tenta o menor delay de
         novo. Se engasgar outra vez, espera o dobro para tentar."""
-        if self.cfg["auto"] and self.cfg["folga"] == 1:
-            if falhas:
+        if self.cfg["auto"] and self.cfg["folga"] == 1 and falhas > 10:
+            self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 2, 0, min(64, self.cfg["paciencia"] * 2)
+            self.anotar(f"o som falhou {falhas} vezes: a proxima musica vai com a folga maior")
+            self.salvar_cfg()
+            return
+        if self.cfg["auto"] and self.cfg["folga"] >= 1:
+            if falhas > 2:
                 self.cfg["calmas"] = 0
             elif inteira:
                 self.cfg["calmas"] += 1
                 if self.cfg["calmas"] >= self.cfg["paciencia"]:
-                    self.cfg["folga"], self.cfg["calmas"] = 0, 0
-                    self.anotar("som sem falhas faz tempo: a proxima musica volta ao menor delay")
+                    self.cfg["folga"], self.cfg["calmas"] = self.cfg["folga"] - 1, 0
+                    self.anotar("som sem falhas faz tempo: a proxima musica tenta um delay menor")
             self.salvar_cfg()
         if self.cfg["auto"] and self.cfg["folga"] == 0 and falhas > 3:
             self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 1, 0, min(64, self.cfg["paciencia"] * 2)
@@ -946,7 +951,8 @@ class App:
             if c["mic"] in self.quais:
                 k, g = self.quais.index(c["mic"]), self.mic_de(c["mic"])["ganho"]
                 x = costuma[k] if k < len(costuma) else None
-                if x and x > 0.01 and not self.cfg["mics"].get(c["mic"], {}).get("fixo"):
+                # quem escolheu o volume na mao fica com ele: mexer aqui baixaria a voz da proxima musica
+                if x and x > 0.01 and c["mic"] not in self.cfg["manuais"] and not self.cfg["mics"].get(c["mic"], {}).get("fixo"):
                     novo = max(1.5, min(10.0, 0.5 / x))
                     if self.cfg["mics"].get(c["mic"], {}).get("ganho"):       # uma musica cantada de longe nao pode dar um salto
                         novo = max(g / 1.5, min(g * 1.5, novo))

@@ -39,12 +39,15 @@ class Eco:
     def __init__(self, taxa, q):
         self.q, self.n = q, math.ceil(ALCANCE * taxa / q)
         f, n = q + 1, self.n
-        self.t, self.m, self.w = (np.zeros((n, f), np.complex64) for _ in range(3))     # caixa inteira, so musica, o que aprendeu
+        # caixa inteira e so a musica, guardadas em dobro: assim os ultimos n pedacos estao sempre seguidos, sem copiar
+        self.t, self.m = (np.zeros((2 * n, f), np.complex64) for _ in range(2))
+        self.w = np.zeros((n, f), np.complex64)             # o que aprendeu
+        self.forca, self.velha = np.zeros(f, np.float32), 0
         self.c = np.full((n, f), COMECO, np.float32)          # quanto ainda desconfia de cada pedaco
         self.s = np.full(f, 1e-3, np.float32)               # voz e ruido: o que nao da para prever
         self.x = np.zeros((2, 2 * q), np.float32)
         self.vez, self.i, self.entra, self.sobra, self.a2 = 0, 0, 1e-9, 1e-9, MEMORIA ** (2 * q / 480)
-        self.ap, self.pronto = 0.2 * q / 480, 0
+        self.ap, self.sabe, self.dt = 0.2 * q / 480, 0.0, q / taxa      # sabe: segundos de musica ja ouvidos
 
     def andar(self, blocos):
         """A referencia mudou de lugar em um bloco inteiro: o que ja foi aprendido anda junto."""
@@ -54,7 +57,10 @@ class Eco:
 
     def quanto(self):
         """Quanto da caixa chega aqui em cada frequencia, em potencia, pelo que ja aprendeu."""
-        return (np.abs(self.w) ** 2).sum(0)
+        self.velha -= 1
+        if self.velha < 0:
+            self.forca, self.velha = (self.w.real ** 2 + self.w.imag ** 2).sum(0), 3
+        return self.forca
 
     def tirar(self, y, caixa, inventado=False, apito=None):
         """y: o microfone; caixa: (tudo, musica) no mesmo ritmo dele. inventado: o Wi-Fi falhou e este som foi repetido.
@@ -63,12 +69,11 @@ class Eco:
         self.x[:, :q] = self.x[:, q:]
         self.x[:, q:] = caixa
         self.i = i = (self.i - 1) % n                       # o pedaco mais novo; os outros vem em volta
-        self.t[i], self.m[i] = np.fft.rfft(self.x)
-        ordem = (np.arange(n) + i) % n
+        self.t[i], self.m[i] = self.t[i + n], self.m[i + n] = np.fft.rfft(self.x)
         if inventado:
             return y
-        t, m = self.t[ordem], self.m[ordem]
-        e = y - np.fft.irfft((t * self.w).sum(0))[q:].astype(np.float32)
+        t, m = self.t[i:i + n], self.m[i:i + n]
+        e = y - np.fft.irfft(np.einsum('ij,ij->j', t, self.w))[q:].astype(np.float32)
         E = np.fft.rfft(np.concatenate([np.zeros(q, np.float32), e])).astype(np.complex64)
         e2 = np.abs(E) ** 2
         self.s += self.ap * (e2 - self.s)
@@ -77,7 +82,9 @@ class Eco:
             voz = np.where(apito, voz * 0.2, voz)
         if apito is not None:
             m = np.where(apito, t, m)
-        m2 = np.abs(m) ** 2
+        m2 = m.real ** 2 + m.imag ** 2
+        if float((caixa[1] ** 2).mean()) > 1e-6:
+            self.sabe += self.dt
         passo = self.c / ((m2 * self.c).sum(0) * 0.5 + voz + 1e-5)
         self.w += passo * m.conj() * E
         for _ in range(4):                                  # cada pedaco so pode valer por um bloco: confere alguns por vez
@@ -85,7 +92,7 @@ class Eco:
             h = np.fft.irfft(self.w[v])
             h[q:] = 0
             self.w[v] = np.fft.rfft(h)
-        self.c = self.a2 * (1 - 0.5 * passo * m2) * self.c + (1 - self.a2) * np.abs(self.w) ** 2 + 1e-9
+        self.c = self.a2 * (1 - 0.5 * passo * m2) * self.c + (1 - self.a2) * (self.w.real ** 2 + self.w.imag ** 2) + 1e-9
         # nunca pode piorar: se o que sobrou e mais forte do que o que entrou, aprendeu errado
         k = 1 - math.exp(-q / 480 / 8)
         self.entra += k * (float((y ** 2).mean()) - self.entra)

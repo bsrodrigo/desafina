@@ -67,6 +67,8 @@ class Apito:
     um pouco so aquela faixa e olha o microfone. Se o som cai junto, vinha da caixa: e apito. Se continua igual, e gente.
     """
     TEMPO, PROVA, BAIXA = 0.09, 0.28, 0.35
+    LEVE = 0.6
+    DUVIDA = 0.45       # onde a sala mal devolve som, so desconfia do que fica parado bem mais do que uma nota cantada
 
     def __init__(self, freq, mapa):
         self.a, self.b = np.searchsorted(freq, (180, 9000))
@@ -77,16 +79,16 @@ class Apito:
         self.g = np.ones(n)                     # quanto baixar cada faixa agora, so para a prova
         self.t, self.livre = np.full(n, -1.0), np.zeros(n)      # inicio da prova, e quanto falta para poder suspeitar de novo
         self.quase = np.zeros(n)                # caiu uma vez: pode ter sido a nota que acabou bem na hora. O apito volta logo
-        self.p0, self.s0, self.vezes = np.zeros(n), np.zeros(n), np.zeros(n, int)
+        self.p0, self.s0, self.vezes, self.f0 = np.zeros(n), np.zeros(n), np.zeros(n, int), np.zeros(n)
 
-    def _suspeitas(self, esp, dt, cortado):
+    def _suspeitas(self, esp, dt, cortado, facil):
         e = esp.copy()
         e[:self.a] = e[self.b:] = 0
         k1 = int(e.argmax())
         m1, achou = e[k1], []
         fortes = e > max(1e-5, m1 / 20)
         self.firme = np.where(fortes, self.firme + dt, np.maximum(0, self.firme - 3 * dt))
-        parado = int((e * (self.firme > 0.5)).argmax())
+        parado = int((e * (self.firme > np.where(facil, 0.5, 1.2))).argmax())
         if m1 > 1e-5:
             e[max(0, k1 - 5):k1 + 6] = 0
             k2 = int(e.argmax())
@@ -103,15 +105,16 @@ class Apito:
             agora[k - 1:k + 2] = True
         self.ha = np.where(agora, self.ha + dt, np.maximum(0, self.ha - dt))
         # apito de varias notas ao mesmo tempo: nenhuma manda sozinha, mas todas ficam paradas, o que a voz nao faz
-        l = [k for k in achou if self.ha[k] > self.TEMPO]
+        l = [k for k in achou if self.ha[k] > (self.TEMPO if facil[k] else self.DUVIDA)]
         return l or ([parado] if parado else [])
 
-    def ouvir(self, esp, p, sai, dt, cortado=False):
-        """cortado: o som chega achatado, de tao forte. esp: potencia em cada frequencia do microfone; p e sai: por faixa, o microfone e a caixa agora. Devolve as faixas apitando."""
-        for k in self._suspeitas(esp, dt, cortado):
+    def ouvir(self, esp, p, sai, dt, cortado=False, facil=None):
+        """facil: as frequencias em que a sala devolve som o bastante para apitar. cortado: o som chega achatado, de tao forte. esp: potencia em cada frequencia do microfone; p e sai: por faixa, o microfone e a caixa agora. Devolve as faixas apitando."""
+        for k in self._suspeitas(esp, dt, cortado, np.ones(len(esp), bool) if facil is None else facil):
             novas = self.mapa[:, k] & (self.t < 0) & (self.livre <= 0)
-            self.t[novas], self.g[novas], self.vezes[novas] = 0.0, self.BAIXA, 0
+            self.t[novas], self.g[novas], self.vezes[novas] = 0.0, self.BAIXA if facil is None or facil[k] else self.LEVE, 0 if facil is None or facil[k] else 3
             self.p0[novas], self.s0[novas] = p[novas], sai[novas]
+            self.f0[novas] = p[~novas].sum()
         self.livre -= dt
         self.quase = np.maximum(0, self.quase - dt)
         self.g[(self.t < 0) & (self.quase <= 0)] = 1.0
@@ -122,6 +125,9 @@ class Apito:
         self.t[em] += dt
         certeza = em & (self.t > self.PROVA)
         caiu = certeza & (p < self.p0 * 0.25)
+        # a nota acabou: caiu tudo junto, e nao so a faixa que se baixou. Isso nao prova nada
+        acabou_nota = caiu & (p[~em].sum() < self.f0 * 0.3)
+        caiu &= ~acabou_nota
         # nem a caixa baixou: o apito esta tao forte que o limitador e quem manda. Baixa mais e olha de novo
         cheia = certeza & ~caiu & (sai > self.s0 * 0.3) & (self.vezes < 3)
         self.g[cheia] *= self.BAIXA
@@ -129,7 +135,7 @@ class Apito:
         self.vezes[cheia] += 1
         gente = certeza & ~caiu & ~cheia
         self.livre[gente] = 2.5
-        acabou = caiu | gente
+        acabou = caiu | gente | acabou_nota
         self.g[acabou], self.t[acabou] = 1.0, -1.0
         if caiu.any():
             q = self.quase > 0
@@ -199,6 +205,7 @@ class Microfone:
     B = (0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278)
     FAIXAS = 26
     CONFIA = 0.16       # -8 dB
+    FOLGA = 0.3         # 7 dB: a mao pode ter acabado de chegar perto da caixa
     LACO = 0.5          # quanto do som pode dar a volta. Com o desvio de alguns Hz, 1 ja seria o apito
     CHAO = 0.07         # o que resta de uma faixa so com ruido; tirar tudo deixa a voz com som de agua
 
@@ -255,6 +262,7 @@ class Microfone:
         self.apito, self.freio, self.apitos = Apito(f, self.mapa), 1.0, 0
         self.sala, self.mus = Sala(self.FAIXAS, q * (2 if self.reveza else 1) / taxa), np.zeros(self.FAIXAS)
         self.faz, self.eco, self.eco_ganho = 0.0, None, 1.0
+        self.sabe = self.facil = None
         self.cortado, self.pena, self.antes = False, np.zeros(self.FAIXAS), np.zeros(self.FAIXAS)
 
     def apitando(self):
@@ -327,8 +335,22 @@ class Microfone:
         vaza[ha] = np.where(razao < v, v + (razao - v) * (1 - np.exp(-dt / 0.05)), np.minimum(v * 10 ** (dt * sobe), 30))
         return ha
 
+    def _conhecer(self, dt, volume):
+        """O que o cancelador de eco ja sabe da sala: quanto da caixa chega aqui, em cada frequencia, em potencia.
+
+        Uma nota cantada, limpa e firme, se parece muito com um apito. Onde a sala nem chega perto de apitar, e gente."""
+        if self.eco is None or self.eco.sabe < 2.5:         # ainda nao ouviu musica o bastante
+            self.sabe = self.facil = None
+            return
+        x = np.arange(len(self.freq)) / (len(self.freq) - 1)
+        e = np.interp(x, np.arange(self.q + 1) / self.q, self.eco.quanto()) * self.eco_ganho
+        faixas = self.mapa @ e / self.soma
+        self.sabe = np.maximum(faixas, 0.2 * np.median(faixas))         # onde a musica nao toca, vale um pouco do resto
+        self.facil = np.maximum(e, self.volta @ self.sabe) * volume ** 2 * self.FOLGA > 1
+
     def _analisar(self, volume, dt, cantando):
         """Olha os ultimos 20 ms e decide o filtro e a porta. volume: do microfone ate a caixa, contando o do PC."""
+        self._conhecer(dt, volume)
         esp = self._espectro(self.buf)
         p = self.mapa @ esp / self.soma
         self.p += (p - self.p) * (1 - np.exp(-dt / np.where(p > self.p, 0.003, 0.02)))
@@ -356,7 +378,7 @@ class Microfone:
         sai = (self.caixa or self).sai
         # apitando, o que chega ao microfone e so a caixa: agora se sabe quanto dela volta nesta frequencia. O corte vem disso,
         # e se foi engano a propria medida se corrige assim que a nota acaba
-        fx = self.apito.ouvir(esp, p, sai, dt, self.cortado)
+        fx = self.apito.ouvir(esp, p, sai, dt, self.cortado, self.facil)
         if fx.any():
             real = self.apito.p0[fx] / np.maximum(self.apito.s0[fx], 1e-7)
             # corta na hora, mas so por 2 s: ate la a musica ja contou quanto da caixa chega aqui de verdade
@@ -367,7 +389,7 @@ class Microfone:
             self.vaza[fx], self.medida[fx] = np.minimum(100, np.maximum(self.vaza[fx], real) * 1.4), True
             self.apitos += 1
             self.faz += 1
-            if self.faz > 2.6:          # um atras do outro: segura tudo por um instante, para a sala calar e dar para medir
+            if self.faz > 2.6 and (self.facil is None or self.facil[(self.mapa[fx] > 0).any(axis=0)].any()):          # um atras do outro: segura tudo por um instante, para a sala calar e dar para medir
                 self.freio, self.faz = 0.25, 0.0
         self.faz *= np.exp(-dt / 1.5)
         chega = self.sala.ouvir(p, (self.caixa or self).mus)
@@ -418,10 +440,10 @@ class Microfone:
         self.aberta = 1.0 if self.espera > 0 else 0.0
         # quanto a voz pode subir em cada faixa sem ficar dando a volta
         vaza = np.where(self.medida, self.vaza, 0.05)
-        if self.eco is not None:        # o eco que ja se apaga pode voltar se a mao mexer: so confia em parte disso
-            e = np.interp(np.arange(len(self.freq)) / (len(self.freq) - 1), np.arange(self.q + 1) / self.q, self.eco.quanto())
-            vaza = np.maximum(vaza, self.mapa @ e / self.soma * self.eco_ganho * self.CONFIA)
-        seguro = self.LACO * min(1.0, 2 / self.juntos) / (np.sqrt(vaza * 4) * volume + 1e-9)
+        if self.sabe is not None:       # o eco que ja se apaga pode voltar se a mao mexer: so confia em parte disso. E nada passa muito dele
+            teto = np.where((self.pena > 0) & (self.mapa @ self.facil > 0), 100.0, self.sabe)
+            vaza = np.clip(vaza, self.sabe * self.CONFIA, np.maximum(teto, 1e-6))
+        seguro = self.LACO / (np.sqrt(vaza * 4) * volume + 1e-9)
         ganho = self.volta @ (self.g * np.clip(seguro, 0.02, 1) * self.apito.g) * self.freio
         self.filtro = self._minimo_de_fase(np.maximum(ganho, 1e-3))
 
