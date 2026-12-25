@@ -272,7 +272,8 @@ def abrir(sd, entrada, saida, fabrica, guardado=None, registrar=lambda texto: No
 
 
 # Folga da saida: mais folga aguenta mais soluco do Windows, com um pouco mais de delay
-FOLGAS = (dict(bloco=256), dict(bloco=480), dict(bloco=480, compartilhado=True))
+FOLGAS = (dict(bloco=256), dict(bloco=480), dict(bloco=480, compartilhado=True),
+          dict(bloco=960, compartilhado=True))        # a ultima so no automatico, para PC que nao da conta das outras: metade da conta
 
 
 class Junta:
@@ -458,7 +459,7 @@ def celular(sd, d):
 
 def tempo_na_folga(guardado, folga):
     """Delay medido com esta folga; se ela nao foi medida, a conta a partir da normal."""
-    return guardado["tempos"].get(str(folga)) or guardado["ms"] + (-10.5, 0, 4)[folga]
+    return guardado["tempos"].get(str(folga)) or guardado["ms"] + (-10.5, 0, 4, 20)[folga]
 
 
 def achar_direto(sd, entrada):

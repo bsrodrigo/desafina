@@ -47,6 +47,7 @@ class Eco:
         self.s = np.full(f, 1e-3, np.float32)               # voz e ruido: o que nao da para prever
         self.x = np.zeros((2, 2 * q), np.float32)
         self.vez, self.i, self.entra, self.sobra, self.a2 = 0, 0, 1e-9, 1e-9, MEMORIA ** (2 * q / 480)
+        self.faltou = 0
         self.ap, self.sabe, self.dt = 0.2 * q / 480, 0.0, q / taxa      # sabe: segundos de musica ja ouvidos
 
     def andar(self, blocos):
@@ -62,9 +63,10 @@ class Eco:
             self.forca, self.velha = (self.w.real ** 2 + self.w.imag ** 2).sum(0), 3
         return self.forca
 
-    def tirar(self, y, caixa, inventado=False, apito=None):
+    def tirar(self, y, caixa, inventado=False, apito=None, aprende=True):
         """y: o microfone; caixa: (tudo, musica) no mesmo ritmo dele. inventado: o Wi-Fi falhou e este som foi repetido.
-        apito: as frequencias que estao apitando. Ali quem ensina e o proprio apito, que e forte e certo: ele mesmo mostra o caminho."""
+        apito: as frequencias que estao apitando. Ali quem ensina e o proprio apito, que e forte e certo: ele mesmo mostra o caminho.
+        aprende: tirar e barato, aprender e caro. Com varios microfones, um aprende por vez."""
         q, n = self.q, self.n
         self.x[:, :q] = self.x[:, q:]
         self.x[:, q:] = caixa
@@ -80,19 +82,11 @@ class Eco:
         voz = np.maximum(self.s, e2) * CUIDADO         # a voz que entra de repente nao pode ensinar nada
         if apito is not None:
             voz = np.where(apito, voz * 0.2, voz)
-        if apito is not None:
-            m = np.where(apito, t, m)
-        m2 = m.real ** 2 + m.imag ** 2
+        self.faltou += 1
+        if aprende:
+            self._aprender(t, m, E, voz, apito)
         if float((caixa[1] ** 2).mean()) > 1e-6:
             self.sabe += self.dt
-        passo = self.c / ((m2 * self.c).sum(0) * 0.5 + voz + 1e-5)
-        self.w += passo * m.conj() * E
-        for _ in range(4):                                  # cada pedaco so pode valer por um bloco: confere alguns por vez
-            v = self.vez = (self.vez + 1) % n
-            h = np.fft.irfft(self.w[v])
-            h[q:] = 0
-            self.w[v] = np.fft.rfft(h)
-        self.c = self.a2 * (1 - 0.5 * passo * m2) * self.c + (1 - self.a2) * (self.w.real ** 2 + self.w.imag ** 2) + 1e-9
         # nunca pode piorar: se o que sobrou e mais forte do que o que entrou, aprendeu errado
         k = 1 - math.exp(-q / 480 / 8)
         self.entra += k * (float((y ** 2).mean()) - self.entra)
@@ -102,3 +96,18 @@ class Eco:
             self.c = np.maximum(self.c, 0.005)
             return y
         return e
+
+    def _aprender(self, t, m, E, voz, apito):
+        q, n = self.q, self.n
+        a2, self.faltou = self.a2 ** min(self.faltou, 8), 0         # os blocos pulados tambem envelhecem o que se sabe
+        if apito is not None:
+            m = np.where(apito, t, m)
+        m2 = m.real ** 2 + m.imag ** 2
+        passo = self.c / ((m2 * self.c).sum(0) * 0.5 + voz + 1e-5)
+        self.w += passo * m.conj() * E
+        for _ in range(4):                                  # cada pedaco so pode valer por um bloco: confere alguns por vez
+            v = self.vez = (self.vez + 1) % n
+            h = np.fft.irfft(self.w[v])
+            h[q:] = 0
+            self.w[v] = np.fft.rfft(h)
+        self.c = a2 * (1 - 0.5 * passo * m2) * self.c + (1 - a2) * (self.w.real ** 2 + self.w.imag ** 2) + 1e-9

@@ -929,8 +929,8 @@ class App:
         Um engasgo pode ter sido so o Windows ocupado naquela hora: depois de algumas musicas sem falha, tenta o menor delay de
         novo. Se engasgar outra vez, espera o dobro para tentar."""
         varios = getattr(self, "varios", False)
-        if self.cfg["auto"] and (self.cfg["folga"] == 1 or varios and self.cfg["folga"] == 0) and falhas > 10:
-            self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 2, 0, min(64, self.cfg["paciencia"] * 2)
+        if self.cfg["auto"] and (self.cfg["folga"] in (1, 2) or varios and self.cfg["folga"] == 0) and falhas > 10:
+            self.cfg["folga"], self.cfg["calmas"], self.cfg["paciencia"] = 3 if falhas > 60 else max(2, self.cfg["folga"] + 1), 0, min(64, self.cfg["paciencia"] * 2)
             self.anotar(f"o som falhou {falhas} vezes: a proxima musica vai com a folga maior")
             self.salvar_cfg()
             return

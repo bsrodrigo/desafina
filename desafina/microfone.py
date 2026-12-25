@@ -213,8 +213,8 @@ class Microfone:
         """juntos: quantos microfones estao abertos na mesma caixa. caixa: outro microfone, que ja ouviu o que ela tocou."""
         self.caixa = caixa
         self.juntos = juntos
-        # bloco pequeno, ou coral grande: a parte pesada e feita um bloco sim, um nao, metade dos microfones em cada um
-        self.reveza = q < 200 or juntos > 4
+        # bloco pequeno, ou mais de um microfone: a parte pesada e feita um bloco sim, um nao, metade dos microfones em cada um
+        self.reveza = q < 200 or juntos > 1 and q < 600
         # o que a caixa tocou no ultimo quarto de segundo: a voz do celular chega aqui bem depois de sair dela
         self.perto = max(1, int(0.07 * taxa / (q * (2 if self.reveza else 1))))
         self.tocas = collections.deque(maxlen=max(1, int(0.25 * taxa / (q * (2 if self.reveza else 1)))))

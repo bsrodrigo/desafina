@@ -135,7 +135,7 @@ class Tocador:
             for taxa in dict.fromkeys([48000, int(sd.query_devices(sai)["default_samplerate"])]):
                 base = audio.base_separada(sd, ent, sai, taxa)
                 ritmos = ([novo["ritmo"]] if novo else []) + audio.ritmos_mic(sd, ent, taxa)
-                for f in range(folga, 3):
+                for f in range(folga, len(audio.FOLGAS)):
                     try:
                         ss, modo = audio.abrir_separado(sd, base, f, ritmos, self.fabrica, usar)
                     except Exception as e:
@@ -184,10 +184,13 @@ class Tocador:
         painel[POS] = painel[FALHAS] = painel[ATRASOS] = painel[PIOR] = 0
         self.filtros, vizinhos, relogio = None, microfone.Vizinhos(len(mics)), time.perf_counter
         partilha, caixa, ecos = microfone.Partilha(len(mics)), eco.Caixa(), None
+        carga, conta = 0.0, 0         # quanto do prazo o bloco costuma gastar. Apertou: aprende o eco mais devagar, e o som nao falha
 
         def cb(sai, q, t, status, ent=None):
-            nonlocal ganho, manda_antes, fim_antes, presenca, ecos
+            nonlocal ganho, manda_antes, fim_antes, presenca, ecos, carga, conta
             inicio = relogio()
+            conta += 1
+            roda = min(len(mics), 4) * (1 if carga < 0.45 else 2 if carga < 0.65 else 4)
             fs = self.filtros
             if fs is None or fs[0].q != q:
                 fs = []
@@ -210,13 +213,14 @@ class Tocador:
                 limpos = [ecos[0].tirar(crus[0], caixa.ler(np.arange(caixa.tocou - q, caixa.tocou) - 2.0))]
             else:
                 limpos = []
-                for f, j, m, x in zip(fs, self.juntas, crus, ecos):
+                for i, (f, j, m, x) in enumerate(zip(fs, self.juntas, crus, ecos)):
                     if j is None or getattr(j, "guia", None) is None:
                         if j is not None and hasattr(j, "caixa"):
                             j.caixa = caixa
                         limpos.append(m)
                         continue
-                    limpos.append(x.tirar(m, j.guia, j.inventado, f.apitando()))
+                    ap = f.apitando()
+                    limpos.append(x.tirar(m, j.guia, j.inventado, ap, ap is not None and carga < 0.65 or conta % roda == i % roda))
                     if j.andou:
                         x.andar(j.andou)
             saem = [f.processar(m * x["ganho"], 4.0 * v ** 2, real, canta) for f, x, m, v in zip(fs, mics, limpos, vols)]
@@ -277,6 +281,7 @@ class Tocador:
                 painel[SECOU + k] = j.secou if j else 0
                 painel[FILA + k] = (j.margem / j.taxa + max(0.0, j.excesso)) * 1000 if j else 0
             agora = relogio()
+            carga += ((agora - inicio) / (q / taxa) - carga) * 0.02
             if p > taxa:
                 painel[FALHAS] += bool(status)
                 bloco = q / taxa

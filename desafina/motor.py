@@ -299,7 +299,7 @@ class Sessao:
                     pos_antes, parado = self.pos, time.monotonic()
                 elif not self.pausado and self.pos < self.n and time.monotonic() - parado > 3:
                     raise audio.ErroDeSom("O som parou. O microfone ou a caixa foi desconectado?")
-                agora = dict(k="t", t=round(self.tempo, 3), pausado=self.pausado, estoura=any(c.estoura for c in cs),
+                agora = dict(k="t", t=round(self.tempo, 3), pausado=self.pausado, f=self.falhas, estoura=any(c.estoura for c in cs),
                              c=[self._agora(c, v) for c, v in zip(cs, pontos)])
                 if self.batalha:
                     agora["b"] = self._batalha(cs[0].ultimo)

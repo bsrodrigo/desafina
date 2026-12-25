@@ -190,7 +190,7 @@ const elogiar=t=>{const vs=M.letra.versos,aj=M.letra.ajuste;let k=-1;while(vs[k+
 const meioDaTela=e=>{const b=$('pista').getBoundingClientRect(),vao=$('letra').firstElementChild.getBoundingClientRect().top-b.bottom,justo=vao<64;e.classList.toggle('justo',justo);e.style.top=(justo?b.bottom-Math.max(0,20-vao):b.bottom+vao/2)+'px'};
 const novoCantor=cor=>({combo:0,cbAntes:0,bonus:0,bonusAntes:0,grau:0,cor,tr:[],boas:new Map(),pts:0,vy:60,certo:false});
 const altura=n=>84-Math.max(-.05,Math.min(1.05,(n-lo)/(hi-lo)))*68;
-const aoVivo=o=>{if(!M||tela()!='cantar')return;toca=!o.pausado;const d=o.t-agoraT();if(Math.abs(d)>.12||!toca)base=o.t;else base=agoraT()+d*.15;marca=performance.now();
+const aoVivo=o=>{if(!M||tela()!='cantar')return;socorro(o.f||0);toca=!o.pausado;const d=o.t-agoraT();if(Math.abs(d)>.12||!toca)base=o.t;else base=agoraT()+d*.15;marca=performance.now();
  o.c.forEach((c,i)=>{const z=S[i];if(!z)return;for(const p of c.v){z.tr.push(p);z.vy=altura(p[1]);z.certo=p[2]}if(!c.v.length)z.certo=false;if(z.tr.length>500)z.tr.splice(0,z.tr.length-500);for(const[k,b]of c.notas){if(b>0&&!(z.boas.get(k)>0)&&!calmo)golpes.push([performance.now(),k,z.cor,z.grau]);z.boas.set(k,b)}if(c.pts>z.pts&&!calmo&&i==0&&S.length<2)$('pts').animate([{transform:'scale(1.16)'},{transform:'none'}],{duration:260,easing:'ease-out'});z.pts=c.pts;z.combo=c.combo;z.bonus=c.bonus||0;z.parte=c.parte;z.nivel=c.nivel});
  // a luz segue quem esta cantando mais forte
  const f=S.reduce((a,b)=>(b.nivel||0)>(a.nivel||0)?b:a);luzNivel=f.nivel||0;if(luzNivel>.05)vy=f.vy;if(S.length>1&&luzNivel>.05)corLuz=rgb(f.cor);
@@ -200,7 +200,7 @@ const cv=document.querySelector('#pista canvas');let COR='#ff8a30',ERRO='#ff3b4e
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 // a cor de quem canta pinta tudo; quem tem avatar vermelho ou rosa erra em cinza, para o erro nao parecer acerto
 const tema=cs=>{const c=cs.length?cs:['#ff7a1a'],a=$('app').style;a.setProperty('--sun',c[0]);a.setProperty('--canto',`linear-gradient(90deg,${c.length>1?c.map((x,i)=>`${x} ${100*(i+.35)/c.length}%,${x} ${100*(i+.65)/c.length}%`).join(','):c[0]+','+c[0]})`);corLuz=rgb(c[0]);COR=cs.length?c[0]:'#ff8a30';ERRO=/ff4d4d|e0356f|ff5c8a|ff8f7a/.test(c.join())?'#717c95':'#ff3b4e'};
-const desenhar=t=>{const w=cv.clientWidth,h=cv.clientHeight,d=LEVE?1:devicePixelRatio||1;if(!w)return;if(cv.width!=Math.round(w*d)||cv.height!=Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
+const desenhar=t=>{const w=cv.clientWidth,h=cv.clientHeight,d=LEVE?Math.min(1,1500/w):devicePixelRatio||1;if(!w)return;if(cv.width!=Math.round(w*d)||cv.height!=Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
  const pps=w/8,x0=w*.3,y=n=>h*altura(n)/100,X=s=>x0+(s-t)*pps,H=Math.max(11,h*.065);c.fillStyle='#ffffff12';for(let i=0;i<5;i++)c.fillRect(0,h*(.16+i*.17),w,1);
  const pinta=(cor,brilho)=>{c.fillStyle=cor;c.shadowColor=cor;c.shadowBlur=LEVE?0:(brilho)};
  M.notas.forEach(([a,b,n],i)=>{const xa=X(a),xb=X(b)-2;if(xb<0||xa>w)return;const L=Math.max(H*.7,xb-xa),yy=y(n),barra=()=>{c.beginPath();c.roundRect(xa,yy-H/2,L,H,H/2)};
@@ -220,7 +220,10 @@ const letra=t=>{const vs=M.letra.versos,aj=M.letra.ajuste;if(!vs.length){if(vers
  const lon=k<0?0:-1;if(k<0)k=0;if(k!=verso){verso=k;$('agora').innerHTML=vs[k].palavras.map(p=>`<span>${txt(p[0])}</span>`).join('');$('depois').textContent=vs[k+1]?.texto||''}
  const sp=$('agora').children;vs[k].palavras.forEach(([,a,b],i)=>sp[i].style.setProperty('--p',Math.max(0,Math.min(100,(t-aj-a)/(b-a)*100))+'%'));$('agora').style.opacity=lon==0&&vs[0].a+aj-t>3?.45:1};
 const trilhoNovo=m=>{const c=document.querySelector('#trilho canvas'),g=c.getContext('2d');c.width=1000;c.height=1;g.fillStyle='#ffffff38';let a=null,b=0;const pinta=()=>{if(a!=null)g.fillRect(a/m.duracao*1000,0,Math.max(1,(b-a)/m.duracao*1000),1)};for(const[x,y]of m.notas){if(a==null||x-b>2.500){pinta();a=x}b=y}pinta()};
-const quadro=()=>{if(!M||tela()!='cantar')return;const t=agoraT();$('tagora').textContent=tempo(Math.min(t,M.duracao));$('trilho').lastElementChild.style.transform=`scaleX(${Math.min(1,t/M.duracao)})`;desenhar(t);letra(t);elogiar(t);if(M.escala?.length)dis().vezDe(t,S);requestAnimationFrame(quadro)};
+// o som falhou algumas vezes seguidas: o PC nao esta dando conta. A tela cede primeiro: tira o que pesa, depois desenha metade dos quadros
+let falhou=[],falhaAntes=0,meio=false,par=false;
+const socorro=f=>{if(f<falhaAntes)falhou=[];else if(f>falhaAntes){const h=performance.now();for(let i=falhaAntes;i<f&&falhou.length<40;i++)falhou.push(h);falhou=falhou.filter(x=>h-x<12000);if(falhou.length>3){falhou=[];if(LEVE)meio=true;else aliviar()}}falhaAntes=f};
+const quadro=()=>{if(!M||tela()!='cantar')return;par=!par;if(meio&&par){requestAnimationFrame(quadro);return}const t=agoraT();$('tagora').textContent=tempo(Math.min(t,M.duracao));$('trilho').lastElementChild.style.transform=`scaleX(${Math.min(1,t/M.duracao)})`;desenhar(t);letra(t);elogiar(t);if(M.escala?.length)dis().vezDe(t,S);requestAnimationFrame(quadro)};
 const pausar=tenta(async()=>{if(!M)return;base=agoraT();marca=performance.now();toca=!toca;botao();await api('pausa',{pausado:!toca})});
 const sair=tenta(async()=>{const id=M?.id;M=null;api('parar',{}).catch(falha);try{if(!id||dis()?.noSolo())throw 0;await abrirMusica(id)}catch{paraCasa()}});
 $('encerrar').onclick=tenta(()=>api('encerrar',{}));$('pausa').onclick=pausar;$('sair').onclick=sair;$('volta').onclick=tenta(()=>cantar(M.id));
