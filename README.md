@@ -6,7 +6,7 @@ Karaokê com nota, de graça, rodando no próprio PC com Windows. Você procura 
 
 Baixe o [Desafina-Instalador.exe](https://github.com/bsrodrigo/desafina/releases/latest/download/Desafina-Instalador.exe) e abra. Não precisa de Python. O Windows pode mostrar um aviso azul, porque o instalador não tem assinatura digital: clique em **Mais informações** e **Executar assim mesmo**.
 
-Depois, no botão **Som**, escolha o microfone, calibre e tire o delay. Isso muda de um PC para outro.
+Antes de cada música, a **sala de preparação** acha o microfone de cada um e acerta volume, atraso e microfonia.
 
 ### Pelo código
 
