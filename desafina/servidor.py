@@ -18,7 +18,7 @@ from aiohttp import WSMsgType, web
 from . import ESCONDIDO, PYTHON, VERSAO
 from .afinacao import PASSO
 from .volume_pc import VolumePC
-from . import atualizar, audio, importar, motor, pacote, placa
+from . import atualizar, audio, ensaio, importar, motor, pacote, placa
 
 UI = Path(__file__).parent / "ui"
 AUDIO = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".aac", ".wma"}
@@ -50,7 +50,7 @@ class App:
         for a in dados.glob("pacote-*.tmp"):
             a.unlink(missing_ok=True)
         self.cfg = dict(entrada=None, saida=None, volumes=dict(mic=0.55, musica=0.75, guia=0.0), modo=None,
-                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, manuais=[], chega={}, calmas=0, paciencia=2, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
+                        ganho_mic=1.0, folga=0, auto=True, mics={}, vozes={}, manuais=[], chega={}, teto={}, ensaios=[], calmas=0, paciencia=2, visto=None)       # mics: ajuste e calibracao de cada microfone, pelo nome
         lido = self.ler("config.json", {})
         self.cfg.update({k: v for k, v in lido.items() if k in self.cfg})
         if lido and "auto" not in lido:             # quem usava o do meio passa para o automatico, que comeca no menor delay
@@ -63,6 +63,9 @@ class App:
         self.nova, self.baixando = None, False
         self.abriu, self.perguntou = asyncio.Event(), 0.0
         self.escuta = None
+        if audio.embutido(self.cfg["entrada"] or (self.cfg["modo"] or {}).get("nome_entrada")):       # antes, o do notebook podia ser o escolhido
+            self.cfg["entrada"], self.cfg["modo"], self.cfg["ganho_mic"] = None, None, 1.0
+        self.cfg["mics"] = {n: m for n, m in self.cfg["mics"].items() if not audio.embutido(n)}
         self.cfg["volumes"] = {**dict(mic=0.55, musica=0.75), **self.cfg["volumes"], "guia": 0.0}
         self.notas = self.ler("pontuacoes.json", {})
         self.pesquisa, self.pesquisas = None, self.ler("pesquisas.json", [])
@@ -620,6 +623,62 @@ class App:
                                           medido=self.sessao.medido,
                                           escala=[[a * PASSO, b * PASSO, q] for a, b, q in self.sessao.escala]))
 
+    def chave_ensaio(self, nomes):
+        """O teste vale para estes microfones, com esta caixa."""
+        return "|".join(sorted(" ".join(n.split()) for n in nomes)) + "@" + " ".join((self.cfg["saida"] or "").split())
+
+    async def ensaiar(self, req):
+        """Antes da musica: toca um trecho com tudo ligado, ve se o computador da conta e ate que volume cada microfone vai."""
+        d = await req.json()
+        if self.ajustando or self.sessao:
+            return erro("O som está em uso. Espere terminar.")
+        p = self.pasta(d.get("id"))
+        nomes = [str(x) for x in d.get("mics") or []][:placa.CABEM] or [self.nome_principal()]
+        mics, laco = [self.mic_de(x) for x in nomes], asyncio.get_running_loop()
+        self.ajustando = True
+
+        def mostrar(q):
+            laco.call_soon_threadsafe(lambda: asyncio.ensure_future(self.mandar(dict(k="ensaio", p=q))))
+
+        def fazer():
+            f, testes, outra = self.folga_de(len(mics)), 0, True
+            while True:
+                r = ensaio.testar(p, mics, self.cfg["saida"], self.cfg["volumes"], self.pc, f, lambda q: mostrar(q))
+                testes += 1
+                f = max(f, r["folga"])
+                self.anotar(f"teste com {len(mics)} microfones, folga {f}: falhas {r['falhas']}, pior bloco {r['pior']:.0%}, volta {r['voltas']}")
+                bom = r["falhas"] < 2 and r["andou"]
+                if bom or not self.cfg["auto"] or f >= len(audio.FOLGAS) - 1:
+                    return r, f, bom, testes
+                if outra and r["falhas"] < 6:         # pode ter sido so o Windows ocupado: mais folga custa delay, entao confere antes
+                    outra = False
+                    continue
+                f, outra = f + 1, True
+        try:
+            async with self.trava:
+                await self.calar()
+                r, f, bom, vezes = await no_som(fazer)
+        except audio.ErroDeSom as e:
+            return erro(str(e))
+        finally:
+            self.ajustando = False
+        antes = self.folga_de(len(mics))
+        if self.cfg["auto"] and f > antes:
+            self.cfg["folga"], self.cfg["calmas"] = f, 0
+        presos = []
+        for n, m, v in zip(nomes, mics, r["voltas"]):
+            n = " ".join(n.split())
+            t = self.cfg["teto"][n] = ensaio.teto(v, m["ganho"], r["real"], n.startswith("Celular de "))
+            self.automatico(n)
+            if t < self.vol_de(n):              # escolhido na mao: nao mexe, so conta
+                presos.append(n)
+        if bom:
+            k = self.chave_ensaio(nomes)
+            self.cfg["ensaios"] = [x for x in self.cfg["ensaios"] if x != k][-30:] + [k]
+        self.salvar_cfg()
+        await self.mandar(self.estado())
+        return web.json_response(dict(ok=bom, subiu=f > antes, folga=f, falhas=r["falhas"], altos=presos))
+
     def mic_de(self, nome):
         """O que ja se sabe de um microfone: o ajuste de delay e a calibracao."""
         if self.principal(nome):
@@ -644,7 +703,7 @@ class App:
         chega, celular = self.cfg["chega"].get(nome), nome.startswith("Celular de ")
         pico = min(0.95, max(0.05, chega * self.mic_de(nome)["ganho"])) if chega else 0.5 if celular else 0.45
         musica = 10 ** ((-11 + 40 * math.log10(max(0.15, self.cfg["volumes"]["musica"])) + 3) / 20)       # a musica toca a -11 dB
-        return round(max(0.25, min(1.0, (musica / (4 * 0.3 * pico)) ** 0.5)), 2)
+        return round(max(0.25, min(1.0, self.cfg["teto"].get(nome, 1.0), (musica / (4 * 0.3 * pico)) ** 0.5)), 2)
 
     def automatico(self, nome):
         """Acerta o volume deste microfone, se a pessoa nao escolheu um. Devolve se mudou."""
@@ -833,11 +892,13 @@ class App:
     def ajustes(self):
         """Para o aviso da tela: o microfone principal ('' se ainda e o padrao do Windows) e todos os ja mexidos."""
         pr = self.nome_principal()
-        return dict(principal=pr, vozes=self.cfg["vozes"], manuais=self.cfg["manuais"], celulares=self.celulares, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
+        return dict(principal=pr, vozes=self.cfg["vozes"], manuais=self.cfg["manuais"], ensaios=self.cfg["ensaios"], saida=" ".join((self.cfg["saida"] or "").split()), teto=self.cfg["teto"], celulares=self.celulares, mics={n: self.ajuste_de(n) for n in {pr, *self.cfg["mics"]}} if pr else {
             "": dict(ms=None, calibrado=self.cfg["ganho_mic"] != 1.0), **{n: self.ajuste_de(n) for n in self.cfg["mics"]}})
 
     def guardar_mic(self, nome, **o):
         """Guarda o ajuste (modo) ou a calibracao (ganho) de um microfone. Sem nome, o principal."""
+        meu = " ".join((nome or self.nome_principal()).split())           # mudou o ajuste: o teste antigo nao vale mais
+        self.cfg["ensaios"] = [x for x in self.cfg["ensaios"] if meu not in x.rsplit("@", 1)[0].split("|")]
         if nome and self.de_fato and audio.nome_igual(nome, self.de_fato) and not self.principal(nome):
             self.escolher_mic(nome)             # ajustou o que esta em uso: passa a ser o escolhido
         if o.get("ganho") == 1.0:
@@ -1321,7 +1382,7 @@ def criar(sd, dados, codigo=""):
     web_app.router.add_get("/api/disputa", r("disputa"))
     web_app.router.add_get("/api/historico", r("historico"))
     for n in ("sair", "disputa", "importar", "buscar", "celular", "historico", "mexer_fila", "atualizar", "novidades_vistas", "escutar", "abertura", "exportar", "parar_pacote", "trazer", "arquivo", "cancelar", "apagar", "editar", "ajuste_letra", "cantar", "parar", "pausa", "encerrar",
-              "salvar", "escolher_som", "volume", "ajustar", "calibrar"):
+              "salvar", "escolher_som", "volume", "ajustar", "calibrar", "ensaiar"):
         web_app.router.add_post("/api/" + n, r(n))
     web_app.router.add_get("/", lambda _: web.FileResponse(UI / "index.html"))
     web_app.router.add_static("/ui", UI)

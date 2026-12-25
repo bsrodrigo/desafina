@@ -1,6 +1,7 @@
 """Entrada e saida de som: modos rapidos do Windows, e medida do delay."""
 import gc
 import sys
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -136,18 +137,36 @@ def medir_modo(sd, m, segundos=4, alto=1.0):
     return float(np.median(r)), est["falhas"], float(np.abs(est["grav"]).max()), len(r)
 
 
+# O microfone que vem dentro do notebook pega a sala toda e a propria caixa: ninguem deve cantar nele. So sai da lista
+# quando o nome nao deixa duvida. "Microfone (Realtek)" sozinho pode ser um de fio na entrada do PC, e esse fica
+CONJUNTO = re.compile(r"^\W*(microphone array|mic array|(grupo|conjunto|matriz|array|agrupaci\S+) (de )?(microfon|micr[oó]fon))", re.I)
+CHIP = re.compile(r"realtek|intel|amd|conexant|synaptics|cirrus|smart sound|high definition audio|senary|\bsst\b|qualcomm|soundwire|dmic", re.I)
+DENTRO = re.compile(r"^\W*(internal mic|built-?in mic|microfone (interno|integrado|embutido)|microfones? internos?)", re.I)
+FORA = re.compile(r"usb|bluetooth|hands-?free|headset|webcam|camera|c[aâ]mera", re.I)
+
+
+def embutido(nome):
+    """E, com certeza, o microfone de dentro do notebook?"""
+    nome = " ".join((nome or "").split())
+    return not FORA.search(nome) and bool(DENTRO.search(nome) or CONJUNTO.search(nome) and CHIP.search(nome))
+
+
 def aparelhos(sd):
-    """Microfones e saidas disponiveis, com os padroes do Windows."""
+    """Microfones e saidas disponiveis, com os padroes do Windows. O microfone de dentro do notebook nao entra."""
     api = achar_api(sd, "WASAPI")
     if not api:
         raise ErroDeSom("Não achei o sistema de som do Windows.")
     todos = [(d, sd.query_devices(d)) for d in api["devices"]]
+    todos = [(d, i) for d, i in todos if not (i["max_input_channels"] and embutido(i["name"]))]
+    padrao, mics = api["default_input_device"], [d for d, i in todos if i["max_input_channels"]]
+    if padrao not in mics:
+        padrao = mics[0] if mics else -1
     return dict(
         entradas=[i["name"] for _, i in todos if i["max_input_channels"]],
         saidas=[i["name"] for _, i in todos if i["max_output_channels"]],
         ids_entrada={i["name"]: d for d, i in todos if i["max_input_channels"]},
         ids_saida={i["name"]: d for d, i in todos if i["max_output_channels"]},
-        entrada_padrao=api["default_input_device"], saida_padrao=api["default_output_device"])
+        entrada_padrao=padrao, saida_padrao=api["default_output_device"])
 
 
 def resolver(sd, nome_entrada, nome_saida):
@@ -158,7 +177,7 @@ def resolver(sd, nome_entrada, nome_saida):
     ent = achar(a["ids_entrada"], nome_entrada, a["entrada_padrao"])
     sai = achar(a["ids_saida"], nome_saida, a["saida_padrao"])
     if ent is None or ent < 0:
-        raise ErroDeSom("Não achei nenhum microfone. Confira se o conector está no PC.")
+        raise ErroDeSom("Não achei nenhum microfone pra cantar. Conecte um no PC ou entre pelo celular.")
     if sai is None or sai < 0:
         raise ErroDeSom("Não achei nenhuma saída de som.")
     return ent, sai
