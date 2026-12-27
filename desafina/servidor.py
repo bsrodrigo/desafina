@@ -1097,9 +1097,9 @@ class App:
         if req.method == "GET":
             return web.json_response(self.ler("disputa.json", {}))
         d = await req.json()
-        if len(json.dumps(d)) > 500_000:
+        if len(json.dumps(d)) > 3_000_000:
             return erro("Disputa grande demais.")
-        self.gravar("disputa.json", dict(disp=d.get("disp"), salvos=d.get("salvos"), junto=d.get("junto"), roda=d.get("roda"), bat=d.get("bat")))
+        self.gravar("disputa.json", {k: d.get(k) for k in ("disp", "dup", "turma", "salvos", "junto", "roda", "bat", "hist")})
         self.contar_gente()
         return web.json_response({})
 

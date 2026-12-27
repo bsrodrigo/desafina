@@ -34,4 +34,10 @@ const chama=(html,antesNome,nome,cor)=>{if(calmo)return;document.querySelector('
 let ultima='';
 const entrar=s=>{const id=s?.id;if(!s||id==ultima)return;const primeira=!ultima;ultima=id;if(calmo||primeira||id=='cantar'||id=='podio'||id=='passa')return;const l=[...s.children].flatMap(x=>x.matches('.duas,.modos')?[...x.children]:[x]).filter(x=>!x.hidden).slice(0,9);l.forEach((x,i)=>x.animate([{opacity:0,transform:'translateY(34px) scale(.97)'},{opacity:1,transform:'none'}],{duration:460,delay:i*60,easing:'cubic-bezier(.2,.9,.25,1.15)',fill:'backwards'}))};
 const abertura=()=>window.abrirDesafina({festa:confete,tocar:p=>window.Desafina?.api('abertura',p).catch(()=>{})});
-return{abertura,fecha,abre,confete,estala,rajada,sorteio,chama,entrar,calmo}})();
+// --- alguem entrou pelo celular: o avatar pula na tela, em qualquer lugar do jogo. Cantando e so um aviso pequeno no alto.
+// Vai na camada de cima de tudo porque quase sempre o codigo QR esta aberto nessa hora
+const chegou=(html,nome,cor,cantando)=>{let d=document.querySelector('.chegadas');if(!d){d=document.createElement('div');d.className='chegadas';d.setAttribute('role','status');document.body.append(d);try{d.popover='manual'}catch{}}try{if(d.matches(':popover-open'))d.hidePopover();d.showPopover()}catch{}
+ d.classList.toggle('mini',!!cantando);const e=document.createElement('div');e.className='chegada';e.style.setProperty('--c',cor);e.innerHTML=`<span class="cara2">${html}</span><b></b>`;e.querySelector('b').textContent=nome+' entrou!';while(d.children.length>3)d.firstChild.remove();d.append(e);
+ if(!cantando&&!calmo)setTimeout(()=>{const r=e.firstChild.getBoundingClientRect();rajada(r.left+r.width/2,r.top+r.height/2,cor,40,.9)},260);
+ setTimeout(()=>{const fim=()=>{e.remove();if(!d.children.length)try{d.hidePopover()}catch{}};if(calmo)fim();else{e.classList.add('vai');setTimeout(fim,320)}},cantando?2600:2500)};
+return{chegou,abertura,fecha,abre,confete,estala,rajada,sorteio,chama,entrar,calmo}})();
