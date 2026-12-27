@@ -21,7 +21,7 @@ PAGINA = "https://desafina.vercel.app"
 NOVIDADES = ["Tela inicial refeita: usa a largura toda, com o Solo no topo e os outros modos lado a lado.",
              "Arena agora é um modo só dela: até 6 pessoas na mesma música, todos contra todos.",
              "Cada modo explica embaixo do nome como funciona.",
-             "Nova competição em verde e Encerrar em vermelho, fáceis de achar no alto da tela.",
+             "Nova competição e Encerrar com a borda colorida, fáceis de achar no alto da tela.",
              "A pesquisa de músicas e a fila de preparo ficam junto da lista de músicas."]
 
 
