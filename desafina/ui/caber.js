@@ -10,7 +10,7 @@ const secao=()=>document.querySelector('main>section:not([hidden])');
 const blocos=s=>s.id=='inicio'?[...s.children].slice(0,[...s.children].findIndex(e=>e.classList.contains('modos'))+1):[...s.children].flatMap(e=>e.classList.contains('duas')?[...e.children]:[e]);
 const altura=l=>{let a=1e9,b=0;for(const e of l)if(e.offsetHeight){a=Math.min(a,e.offsetTop);b=Math.max(b,e.offsetTop+e.offsetHeight)}return Math.max(0,b-a)};
 const cantando=()=>{const l=[$('doca'),$('cantar').querySelector('.topo')],p=$('pista');for(const e of l)e.style.zoom='';p.style.height='';if(innerWidth<=760)return;const cabe=()=>document.documentElement.scrollHeight<=innerHeight+1;for(let z=1;z>.62&&!cabe();z-=.06){l[0].style.zoom=z;l[1].style.zoom=Math.max(.82,z)}for(let h=26;h>17&&!cabe();h-=2)p.style.height=h+'vh'};
-const caber=()=>{const s=secao();if(!s)return;const canta=s.id=='cantar';$('zoom').hidden=canta;for(const c of document.querySelectorAll('.compet'))c.hidden=c.dataset.de!=s.id;$('zcem').textContent=Math.round(meu*100)+'%';
+const caber=()=>{const s=secao();if(!s)return;const canta=s.id=='cantar';$('zoom').hidden=canta;if(canta)abreZoom(false);for(const c of document.querySelectorAll('.compet'))c.hidden=c.dataset.de!=s.id;$('zcem').textContent=Math.round(meu*100)+'%';
  if(canta||innerWidth<=760){main.style.zoom='';for(const id in LISTAS)$(id).style.removeProperty('--ate');if(canta)cantando();return}
  const ls=Object.keys(LISTAS).map($).filter(e=>s.contains(e)&&e.offsetParent),onde=ls.map(e=>e.scrollTop),l=blocos(s),livre=innerHeight-document.querySelector('header').offsetHeight-20*2-34;
  const medida=k=>{for(const e of ls)e.style.setProperty('--ate',LISTAS[e.id]*k+'px')};const cabe=z=>{main.style.zoom=z;return altura(l)*z<=livre+1};
@@ -23,5 +23,7 @@ const caber=()=>{const s=secao();if(!s)return;const canta=s.id=='cantar';$('zoom
 let marcado=0;const depois=()=>{if(marcado)return;marcado=setTimeout(()=>{marcado=0;caber()},50)};
 new MutationObserver(l=>{if((secao()?.id!='cantar'||l.some(m=>m.target.id=='multi'||m.target.id=='vozesdoca'||m.target.id=='turno'&&m.type=='attributes'))&&l.some(m=>m.type=='childList'?[...m.addedNodes,...m.removedNodes].length:true))depois()}).observe(main,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});addEventListener('resize',depois);
 const muda=v=>{meu=Math.round(Math.min(1.6,Math.max(.5,v))*10)/10;try{localStorage.zoom=meu}catch{}window.Desafina?.som.toque();caber()};
+const abreZoom=v=>{$('zpop').hidden=!v;$('zlupa').setAttribute('aria-expanded',v)};
+$('zlupa').onclick=()=>{window.Desafina?.som.toque();abreZoom($('zpop').hidden)};addEventListener('pointerdown',e=>{if(!e.target.closest?.('#zoom'))abreZoom(false)});addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('zpop').hidden){e.stopImmediatePropagation();abreZoom(false);$('zlupa').focus()}},true);
 $('zmenos').onclick=()=>muda(meu-.1);$('zmais').onclick=()=>muda(meu+.1);$('zcem').onclick=()=>muda(1);
 window.Caber=caber;document.fonts?.ready.then(caber);caber()}

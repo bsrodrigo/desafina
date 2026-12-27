@@ -21,6 +21,7 @@ PAGINA = "https://desafina.vercel.app"
 NOVIDADES = ["Escolher a música ganhou uma tela só pra ela, com a lista grande.",
              "Tudo por etapas: primeiro quem canta e os microfones, depois a música.",
              "Na Arena, cada pessoa tem o seu cartão com o microfone dela.",
+             "O zoom virou uma lupa no alto da tela.",
              "Música que entrou com o nome e o artista trocados é corrigida sozinha."]
 
 
