@@ -18,11 +18,11 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Tudo cabe na tela, até no notebook, e tem botão de zoom no alto.",
+NOVIDADES = ["Modo novo: Rankeado em Dupla. Formem as duplas, cantem juntos e disputem o ranking.",
+             "Tudo cabe na tela, até no notebook, e tem botão de zoom no alto.",
+             "Nova competição e Histórico em todos os modos, sempre à vista no alto da tela.",
              "Quem entra pelo celular aparece com festa em qualquer tela.",
-             "Nova competição: no Coral, no Rankeado e na Batalha dá pra começar outra do zero a qualquer hora.",
-             "Histórico: as competições antigas ficam guardadas, com o placar completo.",
-             "Depois de escolher a música, a busca se limpa sozinha e a lista volta completa."]
+             "Depois de escolher a música, a busca se limpa sozinha."]
 
 
 def numeros(v):
