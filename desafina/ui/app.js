@@ -17,7 +17,9 @@ let E={musicas:[],importando:[],nomes:[]},M=null,alvoPreparo=null,editando=null;
 const tela=()=>document.querySelector('section:not([hidden])').id;
 // toda musica passa pela sala de preparacao antes: ver sala.js
 const nomeMic=n=>(n.match(/\(([^)]+)\)/)?.[1]||n).trim(),comecar=id=>window.Desafina.sala.abrir(id);
-const ir=id=>{for(const s of document.querySelectorAll('section'))s.hidden=s.id!=id;descansaVidro(id=='cantar');$('irsom').hidden=id=='cantar'||id=='som'||id=='sala';if(id=='inicio')dis()?.foraSolo();dis()?.luzes();$('temnova').hidden=!E.nova||id=='cantar'||id=='sala';scrollTo(0,0);Festa.entrar($(id))};
+// a busca vale so enquanto se escolhe: saiu da tela, a proxima vez comeca com todas as musicas. Olhar o Som no meio nao conta
+const limpaFiltros=()=>{let tinha=false;for(const e of document.querySelectorAll('.filtro input'))if(e.value){e.value='';tinha=true}if(tinha){listar();dis()?.mudou()}return tinha};
+const ir=id=>{if(id!=tela()&&id!='som'&&tela()!='som')limpaFiltros();for(const s of document.querySelectorAll('section'))s.hidden=s.id!=id;descansaVidro(id=='cantar');$('irsom').hidden=id=='cantar'||id=='som'||id=='sala';if(id=='inicio')dis()?.foraSolo();dis()?.luzes();$('temnova').hidden=!E.nova||id=='cantar'||id=='sala';scrollTo(0,0);Festa.entrar($(id))};
 const tempo=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const cores=['#ff7a1a','#ffd23f','#3ea6ff','#ff5c8a','#a3e635','#2dd4bf','#c58bff','#5b7cff'],corDe=s=>cores[[...s.toLowerCase()].reduce((a,c)=>(a*31+c.charCodeAt())>>>0,7)%cores.length];
 const capa=m=>m.capa?`<img src="/api/capa/${m.id}" alt="">`:`<svg viewBox="0 0 64 64"><path d="M0 0h64v64H0z" fill="${corDe(m.nome)}"/><path d="M12 28h7v10h-7zM22 18h7v30h-7zM32 10h7v44h-7zM42 24h7v18h-7z" fill="#0a0e18"/></svg>`;
@@ -252,5 +254,5 @@ const menuLeve=()=>{$('leveza').lastChild.textContent=LEVE?'Usar o visual comple
 {let ult=0,desdeQ=0,l=[],ruins=0,escolhido=false;try{escolhido=localStorage.leve=='nao'}catch{}
  const vigia=h=>{if(LEVE||escolhido)return;requestAnimationFrame(vigia);const d=h-ult;ult=h;if(h<8000||document.hidden||d>600||!document.hasFocus()){l=[];desdeQ=h;return}l.push(d);if(h-desdeQ<4000)return;const s=[...l].sort((a,b)=>a-b),lentos=l.filter(x=>x>34).length/l.length;l=[];desdeQ=h;ruins=s[s.length>>1]>24||lentos>.18?ruins+1:0;if(ruins>1)aliviar()};requestAnimationFrame(vigia)}
 vidros();requestAnimationFrame(luzes);if(calmo)setInterval(()=>luzes(performance.now()),400);ligar();
-window.Desafina={comecar,linhaR,verNova,volDe,mudarMic,$,txt,api,ir,tela,tenta,falha,cantar,abrirMusica,capa,filtrar,notaVerso,tempo,contar,calmo,som,nota,tema,estado:()=>E,progresso:total,esperar,cantores:cs=>{S=cs.map(novoCantor)}};
+window.Desafina={limpaFiltros,comecar,linhaR,verNova,volDe,mudarMic,$,txt,api,ir,tela,tenta,falha,cantar,abrirMusica,capa,filtrar,notaVerso,tempo,contar,calmo,som,nota,tema,estado:()=>E,progresso:total,esperar,cantores:cs=>{S=cs.map(novoCantor)}};
 }
