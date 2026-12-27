@@ -1125,7 +1125,7 @@ class App:
         d = await req.json()
         if len(json.dumps(d)) > 3_000_000:
             return erro("Disputa grande demais.")
-        self.gravar("disputa.json", {k: d.get(k) for k in ("disp", "dup", "turma", "salvos", "junto", "roda", "bat", "hist")})
+        self.gravar("disputa.json", {k: d.get(k) for k in ("disp", "dup", "turma", "salvos", "junto", "roda", "bat", "arena", "hist")})
         self.contar_gente()
         return web.json_response({})
 
