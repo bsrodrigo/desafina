@@ -18,11 +18,10 @@ FONTE = os.environ.get("DESAFINA_FONTE", "https://api.github.com/repos/bsrodrigo
 DE_ONDE = "https://github.com/bsrodrigo/desafina/" if "DESAFINA_FONTE" not in os.environ else FONTE.rsplit("/", 1)[0]
 PAGINA = "https://desafina.vercel.app"
 # o que a pessoa ve na primeira vez que abre esta versao
-NOVIDADES = ["Tela inicial refeita: usa a largura toda, com o Solo no topo e os outros modos lado a lado.",
-             "Arena agora é um modo só dela: até 6 pessoas na mesma música, todos contra todos.",
-             "Cada modo explica embaixo do nome como funciona.",
-             "Nova competição e Encerrar com a borda colorida, fáceis de achar no alto da tela.",
-             "A pesquisa de músicas e a fila de preparo ficam junto da lista de músicas."]
+NOVIDADES = ["Escolher a música ganhou uma tela só pra ela, com a lista grande.",
+             "Tudo por etapas: primeiro quem canta e os microfones, depois a música.",
+             "Na Arena, cada pessoa tem o seu cartão com o microfone dela.",
+             "Música que entrou com o nome e o artista trocados é corrigida sozinha."]
 
 
 def numeros(v):

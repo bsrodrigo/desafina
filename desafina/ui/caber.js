@@ -3,7 +3,7 @@
 // O zoom da pessoa vai por cima disso. Cantando, a letra e as notas ficam do tamanho certo e so o resto encolhe.
 {const $=i=>document.getElementById(i),main=document.querySelector('main'),MENOR=.68;
 // a menor altura em que cada lista ainda serve
-const LISTAS={lduplas:240,lista2:190,lista3:190,lista5:128,lista6:230,pessoas:190,rlista:96,rank:230,turma:210,fases:230,lmics:250,srank:180,mrank:220};
+const LISTAS={lduplas:240,lista2:300,lista3:300,lista5:300,lista6:230,pessoas:262,rlista:96,rank:230,turma:210,fases:230,lmics:250,srank:180,mrank:220};
 let meu=1;try{meu=Math.min(1.6,Math.max(.5,+localStorage.zoom||1))}catch{}
 const secao=()=>document.querySelector('main>section:not([hidden])');
 // do que e preciso ver. No inicio, ate os modos: as musicas prontas ficam logo abaixo

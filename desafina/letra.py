@@ -24,7 +24,8 @@ def limpar_titulo(titulo, canal=""):
     partes = re.split(r"\s+[-–—]\s+", t, maxsplit=1)
     if len(partes) == 2:
         a, b = (p.strip(' "“”') for p in partes)
-        if canal and canal.lower() == b.lower():  # veio invertido: musica - artista
+        c, sa, sb = simples(canal), simples(a), simples(b)
+        if len(sb) > 3 and sb in c and sa not in c:  # veio invertido: musica - artista
             return a, b
         return b, a
     return t.strip(' "“”'), canal
@@ -52,6 +53,25 @@ def _pedir(**q):
     r = urllib.request.Request(url, headers={"User-Agent": "Desafina/1.0 (karaoke caseiro)"})
     with urllib.request.urlopen(r, timeout=20) as f:
         return json.load(f)
+
+
+def trocados(nome, artista, achadas):
+    """O titulo do video veio 'Musica - Artista'? Quem responde sao as faixas (nome, artista) que o site de letras tem."""
+    n, a = simples(nome), simples(artista)
+    if len(n) < 3 or len(a) < 3 or n == a:
+        return False
+    certo = virado = 0
+    for faixa, quem in achadas:
+        f, q = simples(re.sub(r"\s*[\(\[].*|\s+-\s+.*", "", faixa or "")), simples(quem or "")
+        certo += f == n and a in q
+        virado += f == a and n in q
+    return virado > 2 * certo
+
+
+def conferir_troca(nome, artista):
+    """O mesmo, para uma musica que ja estava na lista."""
+    ls = _pedir(track_name=nome, artist_name=artista)[:20] + _pedir(track_name=artista, artist_name=nome)[:20]
+    return trocados(nome, artista, [(x.get("trackName"), x.get("artistName")) for x in ls])
 
 
 def buscas(nome, artista, titulo):

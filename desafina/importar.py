@@ -302,6 +302,8 @@ def fazer_letra(pasta, info, colada=None, manter=False, busca=None, rapido=False
         tela = letra.em_versos(versos, vozeado, info["duracao"])
         ns = afinacao.completar(c, afinacao.notas_da_letra(c, *letra.silabas(versos, info["duracao"])))
         tela = letra.com_vocalise(tela, ns)
+        if not colada and letra.trocados(info["nome"], info["artista"], [(o["nome"], o["artista"]) for o in opcoes]):
+            info["nome"], info["artista"] = info["artista"], info["nome"]
         if not colada and achada["nome"] and not achada.get("outra"):
             novo = re.sub(r"\s*[\(\[].*?[\)\]]|\s+-\s+.*$", "", achada["nome"]).strip()
             # o nome da internet so vale se for a mesma musica do titulo (as vezes vem trocado com o do artista)

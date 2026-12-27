@@ -11,12 +11,14 @@ import time
 import traceback
 from collections import Counter
 from pathlib import Path
+from urllib.error import URLError
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from aiohttp import WSMsgType, web
 
 from . import ESCONDIDO, PYTHON, VERSAO
 from .afinacao import PASSO
+from .letra import conferir_troca
 from .volume_pc import VolumePC
 from . import atualizar, audio, ensaio, importar, motor, pacote, placa
 
@@ -525,7 +527,7 @@ class App:
         colada = str(d.get("letra") or "").strip()[:20000] or None
         info = json.loads((p / "info.json").read_text(encoding="utf-8"))
         nome, artista = str(d.get("nome") or "").strip()[:120] or info["nome"], str(d.get("artista") or "").strip()[:120]
-        info["nome"], info["artista"] = nome, artista
+        info["nome"], info["artista"], info["nome_visto"] = nome, artista, True
         if d.get("conferida"):
             info["rascunho"], info["colada"] = False, True
         importar.gravar(p / "info.json", info)
@@ -548,6 +550,30 @@ class App:
             info = busca
         await self.mandar(self.estado())
         return web.json_response(dict(tem_letra=info["tem_letra"] and not (colada and quanto < 0.3), encaixe=quanto, rascunho=info.get("rascunho", False)))
+
+    async def conferir_nomes(self):
+        """Uma vez por musica: se o nome e o artista entraram trocados, destroca. O que a pessoa escreveu nao muda."""
+        await asyncio.sleep(20)
+        for arq in sorted(self.musicas.glob("*/info.json")):
+            try:
+                info = json.loads(arq.read_text(encoding="utf-8"))
+                if info.get("nome_visto") or arq.parent.name in self.andamento or self.tocando:
+                    continue
+                virou = bool(info.get("artista")) and await asyncio.to_thread(conferir_troca, info["nome"], info["artista"])
+                agora = json.loads(arq.read_text(encoding="utf-8"))      # pode ter mudado enquanto perguntava
+                if agora.get("nome_visto") or (agora["nome"], agora["artista"]) != (info["nome"], info["artista"]):
+                    continue
+                if virou:
+                    agora["nome"], agora["artista"] = info["artista"], info["nome"]
+                agora["nome_visto"] = True
+                importar.gravar(arq, agora)
+                if virou:
+                    await self.mandar(self.estado())
+            except (URLError, TimeoutError):      # sem internet: fica para a proxima vez
+                return
+            except (OSError, ValueError, KeyError):      # a musica saiu da lista
+                continue
+            await asyncio.sleep(1)
 
     async def musica(self, req):
         p = self.pasta(req.match_info["id"])
@@ -1380,7 +1406,7 @@ def criar(sd, dados, codigo=""):
             await app.ligar_hub()
         asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
         asyncio.get_running_loop().run_in_executor(None, atualizar.limpar)
-        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic()), asyncio.create_task(app.vigiar_mics())]
+        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic()), asyncio.create_task(app.vigiar_mics()), asyncio.create_task(app.conferir_nomes())]
         yield
         for t in ts:
             t.cancel()
