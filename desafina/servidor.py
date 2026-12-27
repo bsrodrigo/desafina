@@ -226,11 +226,21 @@ class App:
         return ""
 
     def por_na_fila(self, i, titulo):
-        """Musica nova passa na frente das que ja dao para cantar e so estao sendo melhoradas."""
+        """Quem ja da para cantar na versao rapida fica pronta de vez antes das musicas novas. Melhorar o que veio de uma
+        versao antiga do Desafina espera por todas."""
         self.andamento[i] = dict(id=i, titulo=titulo, passo=0, p=0, v=self.video_de(i))
         if i not in self.ordem:
-            k = len(self.ordem) if self.pronta(i) else next((k for k, x in enumerate(self.ordem) if self.pronta(x)), len(self.ordem))
+            k = next((k for k, x in enumerate(self.ordem) if self.pressa(x) > self.pressa(i)), len(self.ordem))
             self.ordem.insert(k, i)
+
+    def pressa(self, i):
+        """0: falta so melhorar a versao rapida. 1: musica nova. 2: pronta, de uma versao antiga."""
+        if not self.pronta(i):
+            return 1
+        try:
+            return 0 if json.loads((self.musicas / i / "info.json").read_text(encoding="utf-8")).get("previa") else 2
+        except (OSError, ValueError):
+            return 2
 
     async def trabalhar(self):
         while True:
@@ -276,7 +286,7 @@ class App:
                 previa = json.loads((p / "info.json").read_text(encoding="utf-8")).get("previa")
                 self.andamento.pop(i)
                 self.ordem.remove(i)
-                if previa:                      # ja da para cantar: o capricho fica para quando nao houver musica nova
+                if previa:                      # ja da para cantar: o capricho vem em seguida, antes das musicas novas
                     self.por_na_fila(i, a["titulo"])
                 self.arrumar()
                 await self.mandar(self.estado())
@@ -310,9 +320,8 @@ class App:
                 novas.append((ped["criada"], p.name, feito.get("titulo") and Path(feito["titulo"]).stem if ped.get("arquivo") else feito.get("titulo") or (ped.get("url") or "").removeprefix("https://www.")))
             else:
                 shutil.rmtree(p, ignore_errors=True)
-        for grupo in (novas, prontas):
-            for _, i, titulo in sorted(grupo):
-                self.por_na_fila(i, titulo)
+        for _, i, titulo in sorted(novas + prontas):        # por_na_fila poe cada uma no lugar certo
+            self.por_na_fila(i, titulo)
         self.arrumar()
 
     async def mexer_fila(self, req):
@@ -591,7 +600,7 @@ class App:
         self.acertados, self.avisou = set(), {}
         if any(mudou):
             await self.mandar(self.estado())
-        batalha = [int(x) for x in d.get("batalha") or []][:4]
+        batalha = [int(x) for x in d.get("batalha") or []][:6]
         if any(not 0 <= x < len(mics) for x in batalha):
             return erro("Não consegui dividir os microfones da batalha. Volte e tente de novo.")
         async with self.trava:
@@ -611,7 +620,7 @@ class App:
                 self.sessao = await no_som(abrir)
             except audio.ErroDeSom as e:
                 return erro(str(e))
-            self.quem_batalha, self.vez_dita = [str(x)[:24] for x in d.get("gente") or []][:4], {}
+            self.quem_batalha, self.vez_dita = [str(x)[:24] for x in d.get("gente") or []][:6], {}
             self.tocando, self.quais = i, [" ".join(x.split()) for x in quais]
             self.medidas_antes = self.medidas
             if self.celulares:          # comecou: todo celular larga o mouse e volta a ser microfone
@@ -920,6 +929,23 @@ class App:
         self.lembrar_mic()
         m = self.mic_de(nome)
         self.cfg["modo"], self.cfg["ganho_mic"], self.cfg["entrada"] = m["modo"], m["ganho"], nome
+
+    async def vigiar_mics(self):
+        """Plugou ou tirou um microfone: a tela procura de novo sozinha. Contar os aparelhos do Windows e de graca."""
+        if os.name != "nt":
+            return
+        import ctypes
+        contar = ctypes.windll.winmm.waveInGetNumDevs
+        antes = contar()
+        while True:
+            await asyncio.sleep(2)
+            agora = contar()
+            if agora == antes or self.sessao or self.ajustando:     # cantando, avisa so quando acabar
+                continue
+            await asyncio.sleep(1.2)            # o Windows ainda esta arrumando o aparelho
+            antes = contar()
+            self.anotar(f"microfones do Windows: agora sao {antes}")
+            await self.mandar(dict(k="aparelhos"))
 
     async def achar_mic(self):
         """Ao abrir sem microfone escolhido: se o padrao do Windows ja foi ajustado, e ele."""
@@ -1354,7 +1380,7 @@ def criar(sd, dados, codigo=""):
             await app.ligar_hub()
         asyncio.get_running_loop().run_in_executor(audio.FIO, motor.PLACA.ligar)     # deixa o som pronto para a primeira musica
         asyncio.get_running_loop().run_in_executor(None, atualizar.limpar)
-        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic())]
+        ts = [asyncio.create_task(app.trabalhar()), asyncio.create_task(app.vigiar_versao()), asyncio.create_task(app.achar_mic()), asyncio.create_task(app.vigiar_mics())]
         yield
         for t in ts:
             t.cancel()

@@ -262,9 +262,10 @@ class Buscando:
         return self.opcoes
 
 
-def fazer_letra(pasta, info, colada=None, manter=False, busca=None):
+def fazer_letra(pasta, info, colada=None, manter=False, busca=None, rapido=False):
     """Acha a letra (ou usa a que a pessoa colou), poe no tempo e refaz as notas. Devolve quanto dela encaixou.
-    manter: se nao achar nada que sirva, deixa a letra que ja estava."""
+    manter: se nao achar nada que sirva, deixa a letra que ja estava.
+    rapido: nunca mostra letra escrita de ouvido, que nessa hora sai quase em outra lingua. Sem a certa, so as notas."""
     d = np.load(pasta / "analise.npz")
     e, c, alfabeto = d["chances"].astype(np.float32), d["curva"], alinhar.Alfabeto()
     ouvidas = json.loads(str(d["palavras"])) if "palavras" in d else []
@@ -285,6 +286,14 @@ def fazer_letra(pasta, info, colada=None, manter=False, busca=None):
     achada, versos, quanto = letra.escolher(opcoes, e, alfabeto, vozeado)
     print(f"letra: {len(opcoes)} opcoes, encaixe {quanto:.2f}, versos {len(versos)} de {len(achada['linhas']) if achada else 0}",
           file=sys.stderr)
+    if not colada and quanto < 0.6:
+        # entendeu pouco (comum na etapa rapida): se a letra e mesmo desta musica, vale ela, na hora marcada
+        certa, no_tempo = letra.pelo_relogio(opcoes, vozeado, versos, achada, f"{info.get('titulo') or ''} {info['artista']} {info['nome']}")
+        if certa and len(no_tempo) > len(versos):
+            achada, versos, quanto = certa, no_tempo, max(quanto, 0.5)
+            print(f"letra: pela hora marcada, versos {len(versos)} de {len(certa['linhas'])}", file=sys.stderr)
+        elif achada and not achada["outra"] and quanto >= 0.35 and len(versos) >= 0.6 * len(achada["linhas"]):
+            quanto = max(quanto, 0.5)
     info["rascunho"] = False if not manter else info.get("rascunho", False)
     if achada and quanto >= (0.3 if colada else 0.5):
         info["rascunho"] = False
@@ -305,7 +314,7 @@ def fazer_letra(pasta, info, colada=None, manter=False, busca=None):
     elif manter:
         return quanto
     else:     # nao achou a letra pronta: escreve de ouvido e avisa para conferir; se nada foi entendido, so as notas
-        linhas, tempos = letra.rascunho(ouvidas)
+        linhas, tempos = ([], []) if rapido else letra.rascunho(ouvidas)
         versos = alinhar.encaixar(e, alfabeto, linhas, tempos, vozeado)[0] if linhas else []
         tela = letra.em_versos(versos, vozeado, info["duracao"]) if versos else []
         ns = afinacao.completar(c, afinacao.notas_da_letra(c, *letra.silabas(versos, info["duracao"]))) if versos else afinacao.notas_soltas(c)
@@ -354,7 +363,7 @@ def analisar(pasta, modelos, mix, voz, info, busca, rapido=False):
     colada = None
     if info.get("colada"):      # a letra que a pessoa colou ou corrigiu vale mais que a da internet
         colada = "\n".join(v["texto"] for v in ler(pasta / "letra.json")["versos"] if v["texto"] != "♪") or None
-    fazer_letra(pasta, info, colada, busca=busca)
+    fazer_letra(pasta, info, colada, busca=busca, rapido=rapido)
     if (pasta / "info.json").exists():      # o nome ja apareceu na tela, e pode ter sido corrigido enquanto isto rodava
         agora = ler(pasta / "info.json")
         info["nome"], info["artista"] = agora["nome"], agora["artista"]

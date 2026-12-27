@@ -135,6 +135,7 @@ class Celular:
         self.sctp = RTCSctpTransport(self)
         self.sctp.on("datachannel", self.novo_canal)
         self.chegou, self.ultima, self.buraco = 0, None, 0.0
+        self.foi, self.salvos = None, 0
 
     # o que o canal de dados espera de quem leva os pacotes
     def _register_data_receiver(self, r):
@@ -219,7 +220,26 @@ class Celular:
         if self.ultima:                     # o maior tempo sem chegar voz: e o que vira corte no som
             self.buraco = max(self.buraco, agora - self.ultima)
         self.ultima = agora
-        self.casa.espalhar(self.id, d)
+        for x in self.inteiros(d):
+            self.casa.espalhar(self.id, x)
+
+    def inteiros(self, d):
+        """Celular novo manda em cada pacote o pedaco de agora e uma copia do anterior (primeiro bit ligado). Se o Wi-Fi
+        perdeu o anterior, ele sai da copia, e nao vira buraco na voz. Devolve os pacotes simples, na ordem."""
+        n = int.from_bytes(d[:4], "little")
+        if n < 1 << 31:
+            self.foi = n
+            return [d]
+        n -= 1 << 31
+        meio = 4 + (len(d) - 4) // 4 * 2
+        saem = [n.to_bytes(4, "little") + d[4:meio]]
+        if self.foi is not None and self.foi == n - 2:
+            saem.insert(0, (n - 1).to_bytes(4, "little") + d[meio:])
+            self.salvos += 1
+        if self.foi is not None and 0 <= self.foi - n < 500:
+            return []                       # atrasado, ou ja saiu da copia
+        self.foi = n
+        return saem
 
     def recado(self, d):
         try:
@@ -228,7 +248,7 @@ class Celular:
             return
         k = o.get("k")
         if k == "eco":
-            self.mandar(dict(o, b=round(self.buraco * 1000)))
+            self.mandar(dict(o, b=round(self.buraco * 1000), dobra=1))
             self.buraco = 0.0
         elif k == "oi":                     # ainda escolhendo o nome: quer saber quem ja esta na roda
             self.mandar(self.casa.gente)

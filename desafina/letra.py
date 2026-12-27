@@ -176,6 +176,52 @@ def finalizar(versos, vozeado, fim):
     return saida
 
 
+def pelo_relogio(opcoes, vozeado, versos, dele=None, video=""):
+    """Quando pouco se entendeu da voz: a letra certa desta musica, posta na hora que a internet marca para cada verso.
+
+    video: titulo e canal. So a hora nao prova nada (a voz enche quase a musica toda): o nome, o artista e a duracao tem de
+    ser os mesmos.
+    versos: os que deram para reconhecer da opcao dele; dizem o atraso do video contra a gravacao e ficam onde estao.
+    Devolve (opcao, versos), ou (None, []) se nenhuma letra com tempo bate com onde ha canto.
+    """
+    voz = np.asarray(vozeado, bool)
+    soma = np.concatenate([[0], np.cumsum(voz)])
+    canta = lambda a, b: (soma[min(len(voz), max(0, int(b / PASSO)))] - soma[min(len(voz), max(0, int(a / PASSO)))]) * PASSO / max(0.1, b - a)
+    for o in opcoes:
+        quem = simples(re.split(r"\s*(?:,|&| e | feat| ft|/)", o.get("artista") or "", maxsplit=1, flags=re.I)[0])
+        if o.get("outra") or not o["tempos"] or o["dif"] >= 5 or len(quem) < 3 or quem not in simples(video):
+            continue
+        ts = np.asarray(o["tempos"], float)
+        fins = np.append(ts[1:], ts[-1] + 5)
+        fins = np.minimum(fins, ts + np.array([1.0 + 0.16 * len(x) for x in o["linhas"]]))
+        nota = lambda d: float(np.mean([canta(a + d, b + d) for a, b in zip(ts, fins)])) - 0.012 * abs(d)
+        d = max(np.arange(-8, 8.1, 0.25), key=nota)
+        sabidos = {}
+        if o is dele:
+            for v in versos:
+                if v["certeza"] > 0.6:
+                    x = alinhar._inicio(v)
+                    k = min((k for k, linha in enumerate(o["linhas"]) if linha == v["texto"]), key=lambda k: abs(ts[k] + d - x), default=None)
+                    if k is not None and abs(ts[k] + d - x) < 4 and k not in sabidos:
+                        sabidos[k] = v
+            if len(sabidos) >= 3:
+                d = float(np.median([alinhar._inicio(v) - ts[k] for k, v in sabidos.items()]))
+        if nota(d) < 0.45:             # a voz nao esta onde esta letra diz: e outra versao da musica
+            continue
+        saida = []
+        for k, linha in enumerate(o["linhas"]):
+            v = sabidos.get(k)
+            if v is None or abs(alinhar._inicio(v) - ts[k] - d) > 1.5:
+                a = max(0.0, ts[k] + d)
+                b = min(len(voz) * PASSO, ts[k + 1] + d if k + 1 < len(ts) else a + 6)
+                v = alinhar._repartir(linha, voz, a, b) if b > a else None
+            if v:
+                saida.append(v)
+        if len(saida) >= 0.6 * len(ts):
+            return o, sorted(saida, key=alinhar._inicio)
+    return None, []
+
+
 def frases_ouvidas(palavras, pausa=0.7, maximo=8):
     """Junta as palavras ouvidas em versos, pelas pausas de quem canta. Devolve [[palavras...]]."""
     frases = []

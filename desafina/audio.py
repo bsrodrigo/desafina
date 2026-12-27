@@ -311,7 +311,8 @@ class Junta:
         self.fila = np.zeros(self.TAM, np.float32)
         self.entrou = 0                     # so o microfone escreve
         self.leu = None                     # so a caixa escreve; posicao quebrada
-        self.rede, self.teto, self.cresce = rede, *((0.015, 0.0015) if rede else (0.015, 0.001))
+        self.rede, self.teto, self.cresce = rede, *((0.045, 0.0015) if rede else (0.015, 0.001))
+        self.precisou = []                  # rede: quanta reserva cada pedaco de 0,4 s gastou, nos ultimos 12 s
         self.margem = self.taxa * min(self.teto, margem or (0.006 if rede else 0.0015))      # o que ja se aprendeu deste microfone
         self.calma = 0
         self.excesso, self.pulos, self.menores = 0.0, 0, []
@@ -361,7 +362,7 @@ class Junta:
         sobra = entrou - fim - 3
         if sobra < 0 and self.rede:
             return self._comecar_a_cobrir(q, passo)
-        if sobra < 0 or sobra > self.taxa * (0.04 if self.rede else 0.08):      # secou, ou acumulou por um soluco grande: recomeca suave
+        if sobra < 0 or sobra > (self.margem + self.taxa * 0.04 if self.rede else self.taxa * 0.08):      # secou, ou acumulou por um soluco grande: recomeca suave
             self.secou += sobra < 0
             if sobra < 0:
                 self.margem, self.calma = min(self.margem + self.taxa * self.cresce, self.taxa * self.teto), 0
@@ -371,8 +372,8 @@ class Junta:
         self.sobras.append(sobra)
         if len(self.sobras) * anda > self.taxa * 0.4:
             self.calma += 1
-            if self.rede and self.calma >= 5:           # 2 s sem faltar som: arrisca um pouco menos de delay
-                self.margem, self.calma = max(self.margem - self.taxa * 0.001, self.taxa * 0.004), 0
+            if self.rede:
+                self._reservar(self.margem - min(self.sobras))
             erro = self.excesso = (min(self.sobras) - self.margem) / self.taxa
             self.menores = self.menores[-3:] + [erro]
             # voz parada na fila ha mais de um segundo e delay a toa: esvazia de uma vez, em vez de levar meio minuto
@@ -385,6 +386,14 @@ class Junta:
             self.sobras = []
         return y
 
+    def _reservar(self, gastou):
+        """A reserva segue o que este Wi-Fi anda pedindo: cresce na hora em que ele piora e volta a encolher quando acalma.
+        O pior solto dos ultimos 12 s nao conta: um soluco so se disfarca, e nao vale delay para a musica inteira."""
+        self.precisou = self.precisou[-29:] + [gastou]
+        pior = sorted(self.precisou)[-2:][0] if len(self.precisou) > 1 else 0.0
+        alvo = min(self.taxa * self.teto, max(self.taxa * 0.004, pior + self.taxa * 0.002))
+        self.margem = alvo if alvo > self.margem else max(alvo, self.margem - self.taxa * 0.0005)
+
     # --- o Wi-Fi solucou: em vez de guardar muito som de reserva (que vira delay), repete a ultima onda da voz por um instante
     def _comecar_a_cobrir(self, q, passo):
         fim = self.entrou - 3
@@ -392,7 +401,7 @@ class Junta:
         tudo = self._ler(self.leu, q, passo, fim)
         real = tudo[..., :n]
         self.secou += 1
-        self.margem, self.calma = min(self.margem + self.taxa * self.cresce, self.taxa * self.teto), 0
+        self.falta0 = self.margem
         x = self.fila[(np.arange(int(fim) - int(0.036 * self.taxa), int(fim))) % self.TAM]
         j, menor = int(0.012 * self.taxa), int(0.0022 * self.taxa)
         molde, dela = x[-j:], x[:-1]
@@ -420,6 +429,7 @@ class Junta:
         y, anda = self._onda(q), q * self.razao
         if self.entrou - 3 - self.fim < anda + 0.001 * self.taxa:
             return y
+        self._reservar(self.falta0 + self.k * self.razao)       # teria bastado isto para nao falhar
         # voltou: entra direto no som mais novo. O que chegou atrasado ja passou da hora
         de = max(self.fim, self.entrou - 3 - anda - self.margem)
         novo = self._ler(de, q, self.razao)
